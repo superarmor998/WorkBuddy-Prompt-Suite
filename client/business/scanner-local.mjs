@@ -1,0 +1,267 @@
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { clampInteger, errorText, mapLimit } from "./scanner-runtime.mjs";
+const execFileAsync = promisify(execFile);
+const ANTI_DEBUG = [
+  "IsDebuggerPresent",
+  "CheckRemoteDebuggerPresent",
+  "NtQueryInformationProcess",
+  "QueryPerformanceCounter",
+  "GetTickCount",
+  "GetTickCount64",
+  "rdtsc",
+  "PEB.BeingDebugged",
+  "NtQuerySystemInformation",
+  "FindWindow",
+  "OutputDebugString"
+];
+const LICENSE_STRINGS = ["trial", "序列号", "卡密", "授权", "试用", "到期", "VIP", "license", "expire"];
+const PACKER_SECTIONS = ["UPX0", "UPX1", ".UPX", ".VMP", ".VMProtect", ".themida", ".enigma", ".aspack", ".petite", ".mpress"];
+function entropy(data) {
+  if (!data.length) return 0;
+  const frequency = new Uint32Array(256);
+  for (const byte of data) frequency[byte]++;
+  let value = 0;
+  for (const count of frequency) {
+    if (!count) continue;
+    const probability = count / data.length;
+    value -= probability * Math.log2(probability);
+  }
+  return Number(value.toFixed(4));
+}
+function hasBytes(data, text) {
+  const utf8 = Buffer.from(text, "utf8");
+  const ascii = Buffer.from(text, "ascii");
+  const utf16 = Buffer.from(text, "utf16le");
+  return data.includes(utf8) || data.includes(ascii) || data.includes(utf16);
+}
+function analyzePE(filePath) {
+  const resolved = path.resolve(String(filePath ?? "").trim());
+  if (!String(filePath ?? "").trim() || !fs.existsSync(resolved)) return { error: "文件不存在" };
+  let stat;
+  let data;
+  try {
+    stat = fs.statSync(resolved);
+    if (!stat.isFile()) return { error: "路径不是文件" };
+    if (stat.size > 128 * 1024 * 1024) return { path: resolved, error: "文件超过 128MB 上限" };
+    data = fs.readFileSync(resolved);
+  } catch (error) {
+    return { path: resolved, error: `读取失败：${errorText(error)}` };
+  }
+  const result = {
+    path: resolved,
+    size: data.length,
+    sha256: crypto.createHash("sha256").update(data).digest("hex"),
+    architecture: "unknown",
+    isDotNet: false,
+    isPacked: false,
+    packer: null,
+    sections: [],
+    imports: [],
+    antiDebug: [],
+    licenseStrings: [],
+    entropy: entropy(data)
+  };
+  if (data.length < 64 || data[0] !== 77 || data[1] !== 90) {
+    result.error = "不是 PE 文件";
+    return result;
+  }
+  try {
+    const pe = data.readUInt32LE(60);
+    const valid = (offset, length) => Number.isSafeInteger(offset) && offset >= 0 && offset + length <= data.length;
+    if (!valid(pe, 24) || data.toString("ascii", pe, pe + 4) !== "PE\0\0") throw new Error("PE 签名无效");
+    const machine = data.readUInt16LE(pe + 4);
+    result.architecture = { 332: "x86", 34404: "x64", 43620: "arm64", 448: "arm", 452: "armv7" }[machine] || `unknown-0x${machine.toString(16)}`;
+    const sectionCount = data.readUInt16LE(pe + 6);
+    const optionalSize = data.readUInt16LE(pe + 20);
+    const optional = pe + 24;
+    if (!valid(optional, optionalSize) || optionalSize < 2) throw new Error("可选头无效");
+    const magic = data.readUInt16LE(optional);
+    const pe32Plus = magic === 523;
+    if (magic !== 267 && !pe32Plus) throw new Error("未知可选头格式");
+    const directoryCountOffset = optional + (pe32Plus ? 108 : 92);
+    const directoriesOffset = optional + (pe32Plus ? 112 : 96);
+    const directoryCount = valid(directoryCountOffset, 4) ? data.readUInt32LE(directoryCountOffset) : 0;
+    const directory = (index) => {
+      const offset = directoriesOffset + index * 8;
+      if (index >= directoryCount || !valid(offset, 8) || offset + 8 > optional + optionalSize) return null;
+      return { rva: data.readUInt32LE(offset), size: data.readUInt32LE(offset + 4) };
+    };
+    const sectionOffset = optional + optionalSize;
+    const sections = [];
+    for (let index = 0; index < sectionCount; index++) {
+      const offset = sectionOffset + index * 40;
+      if (!valid(offset, 40)) break;
+      const rawOffset = data.readUInt32LE(offset + 20);
+      const rawSize = data.readUInt32LE(offset + 16);
+      const section = {
+        name: data.toString("ascii", offset, offset + 8).replace(/\0.*$/s, ""),
+        vsize: data.readUInt32LE(offset + 8),
+        virtualSize: data.readUInt32LE(offset + 8),
+        virtualAddress: data.readUInt32LE(offset + 12),
+        rawSize,
+        sizeOfRawData: rawSize,
+        pointerToRawData: rawOffset,
+        characteristics: data.readUInt32LE(offset + 36),
+        entropy: valid(rawOffset, rawSize) ? entropy(data.subarray(rawOffset, rawOffset + rawSize)) : 0
+      };
+      section.highEntropy = section.rawSize >= 512 && section.entropy > 7.2;
+      sections.push(section);
+    }
+    result.sections = sections;
+    const rvaToOffset = (rva) => {
+      for (const section of sections) {
+        const span = Math.max(section.virtualSize, section.rawSize);
+        if (rva >= section.virtualAddress && rva < section.virtualAddress + span) {
+          const offset = section.pointerToRawData + rva - section.virtualAddress;
+          return valid(offset, 1) ? offset : null;
+        }
+      }
+      return valid(rva, 1) ? rva : null;
+    };
+    const readAscii = (offset) => {
+      if (offset === null || !valid(offset, 1)) return "";
+      let end = offset;
+      while (end < data.length && data[end] !== 0 && end - offset < 4096) end++;
+      return data.toString("ascii", offset, end);
+    };
+    const clr = directory(14);
+    result.isDotNet = Boolean(clr?.rva && clr.size >= 72) || data.includes(Buffer.from("BSJB", "ascii"));
+    const importDirectory = directory(1);
+    const importedNames = new Set();
+    if (importDirectory?.rva) {
+      const start = rvaToOffset(importDirectory.rva);
+      if (start !== null) {
+        const descriptorCount = Math.min(256, Math.floor(importDirectory.size / 20) || 256);
+        for (let index = 0; index < descriptorCount; index++) {
+          const offset = start + index * 20;
+          if (!valid(offset, 20)) break;
+          const originalFirstThunk = data.readUInt32LE(offset);
+          const nameRva = data.readUInt32LE(offset + 12);
+          const firstThunk = data.readUInt32LE(offset + 16);
+          if (!originalFirstThunk && !nameRva && !firstThunk) break;
+          const dll = readAscii(rvaToOffset(nameRva));
+          if (dll) importedNames.add(dll);
+          let thunkOffset = rvaToOffset(originalFirstThunk || firstThunk);
+          const thunkSize = pe32Plus ? 8 : 4;
+          for (let thunk = 0; thunk < 4096 && thunkOffset !== null && valid(thunkOffset, thunkSize); thunk++, thunkOffset += thunkSize) {
+            const value = pe32Plus ? data.readBigUInt64LE(thunkOffset) : BigInt(data.readUInt32LE(thunkOffset));
+            if (value === 0n) break;
+            const ordinalFlag = pe32Plus ? 0x8000000000000000n : 0x80000000n;
+            if (value & ordinalFlag) continue;
+            const nameOffset = rvaToOffset(Number(value));
+            if (nameOffset === null || !valid(nameOffset, 2)) continue;
+            const api = readAscii(nameOffset + 2);
+            if (api) importedNames.add(`${dll || "unknown"}!${api}`);
+          }
+        }
+      }
+    }
+    result.imports = [...importedNames].slice(0, 1024);
+    result.antiDebug = ANTI_DEBUG.filter((text) => hasBytes(data, text));
+    result.licenseStrings = LICENSE_STRINGS.filter((text) => hasBytes(data, text));
+    const packer = sections.find((section) => PACKER_SECTIONS.some((name) => section.name.toLowerCase() === name.toLowerCase()));
+    result.packer = packer ? packer.name : null;
+    result.isPacked = Boolean(packer) || sections.some((section) => section.highEntropy);
+  } catch (error) {
+    result.error = `PE 解析失败：${errorText(error)}`;
+  }
+  return result;
+}
+function sumxorKey(username, seed) {
+  let sum = 0;
+  for (const character of username) sum += character.charCodeAt(0);
+  sum = (sum ^ seed * 4919) >>> 0;
+  return `SA1-${sum.toString(16).padStart(8, "0").toUpperCase()}`;
+}
+function mod97Key(username, seed) {
+  let sum = 0;
+  for (const character of username) sum = (sum * 31 + character.charCodeAt(0)) % 97;
+  sum = (sum + seed) % 97;
+  return `SA1-${String(sum).padStart(2, "0")}${String(97 - sum).padStart(2, "0")}`;
+}
+function base32Key(username, seed) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const digest = crypto.createHash("sha256").update(`${username}\0${seed}`, "utf8").digest();
+  let bits = 0;
+  let value = 0;
+  let code = "";
+  for (const byte of digest) {
+    value = value << 8 | byte;
+    bits += 8;
+    while (bits >= 5) {
+      code += alphabet[value >>> bits - 5 & 31];
+      bits -= 5;
+      if (code.length === 16) return `SA1-${code}`;
+    }
+  }
+  return `SA1-${code.padEnd(16, "A")}`;
+}
+function datecodeKey(username, seed) {
+  const now = new Date();
+  const year = now.getFullYear() + seed;
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  let hash = 0;
+  for (const character of username) hash = (hash << 5) - hash + character.charCodeAt(0) & 65535;
+  return `SA1-${year}${month}${day}-${hash.toString(16).padStart(4, "0").toUpperCase()}`;
+}
+const SCHEMES = { sumxor: sumxorKey, mod97: mod97Key, base32: base32Key, datecode: datecodeKey };
+function keygen(username, scheme = "sumxor") {
+  const name = String(username ?? "");
+  if (!name) throw new Error("用户名不能为空");
+  const generator = SCHEMES[String(scheme || "sumxor").toLowerCase()] || sumxorKey;
+  return Array.from({ length: 5 }, (_, seed) => generator(name, seed));
+}
+async function scanTrialRegistry(options = {}) {
+  if (process.platform !== "win32") return [{ error: "注册表扫描仅支持 Windows" }];
+  const roots = ["HKCU\\Software", "HKLM\\Software", "HKLM\\Software\\WOW6432Node"];
+  const patterns = ["trial", "expire", "到期"];
+  const timeout = clampInteger(options.timeout, 1e3, 3e4, 1e4);
+  const maxResults = clampInteger(options.maxResults, 1, 1e3, 300);
+  const jobs = roots.flatMap((root) => patterns.map((keyword) => ({ root, keyword })));
+  const batches = await mapLimit(jobs, 2, async ({ root, keyword }) => {
+    try {
+      const { stdout } = await execFileAsync("reg.exe", ["query", root, "/f", keyword, "/s", "/reg:64"], {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout,
+        maxBuffer: 2 * 1024 * 1024,
+        killSignal: "SIGTERM"
+      });
+      return { root, keyword, output: stdout };
+    } catch (error) {
+      if (error.code === 1 && !error.killed) return { root, keyword, output: "" };
+      return { root, keyword, error: error.killed ? "查询超时，已终止" : errorText(error) };
+    }
+  });
+  const results = [];
+  let currentKey = "";
+  for (const batch of batches) {
+    if (batch.error) {
+      results.push({ root: batch.root, keyword: batch.keyword, error: batch.error });
+      continue;
+    }
+    currentKey = "";
+    for (const line of batch.output.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (/^HKEY_(?:CURRENT_USER|LOCAL_MACHINE)\\/i.test(trimmed)) {
+        currentKey = trimmed;
+        if (new RegExp(batch.keyword, "i").test(trimmed)) results.push({ root: batch.root, keyword: batch.keyword, key: trimmed, name: "", data: "" });
+      } else if (currentKey && trimmed) {
+        const match = trimmed.match(/^(.*?)\s{2,}(REG_[A-Z0-9_]+)\s*(.*)$/i);
+        if (match) results.push({ root: batch.root, keyword: batch.keyword, key: currentKey, name: match[1], type: match[2].toUpperCase(), data: match[3].slice(0, 500) });
+      }
+      if (results.length >= maxResults) return results.slice(0, maxResults);
+    }
+  }
+  return results;
+}
+export {
+  analyzePE,
+  keygen,
+  scanTrialRegistry
+};

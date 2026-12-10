@@ -1,0 +1,14 @@
+{
+  "name": "workbuddy-prompt-suite",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "WorkBuddy Prompt Suite：WorkBuddy 本地提示词配置与工作台工具（四层提示词编排、自检、存档、作业工具箱）",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "client": "node client/main.mjs",
+    "status": "node client/main.mjs --status"
+  }
+}

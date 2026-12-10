@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="console-token" content="__CONSOLE_TOKEN__" />
+    <meta name="color-scheme" content="light" />
+    <title>本地控制台工作台 · 配置编排</title>
+    <link rel="icon" href="icon.ico" sizes="any" />
+    <link rel="icon" href="icon.png" type="image/png" sizes="512x512" />
+    <link rel="apple-touch-icon" href="icon-192.png" />
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="layout-fix.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/" aria-label="本地控制台工作台首页">
+          <span class="brand-mark" data-icon="shield" data-size="21"></span>
+          <span class="brand-text">
+            <span class="brand-name">提示词配置工作台</span>
+            <span class="brand-sub">本地配置编排</span>
+          </span>
+        </a>
+
+        <nav class="nav" aria-label="主导航">
+          <a class="active" href="#overview"><span data-icon="activity" data-size="15"></span>运行总览</a>
+          <a href="#injection"><span data-icon="layers" data-size="15"></span>配置编排</a>
+          <a href="#armor"><span data-icon="scan" data-size="15"></span>防护</a>
+          <a href="/toolbox"><span data-icon="grid" data-size="15"></span>工具箱</a>
+        </nav>
+
+        <a class="btn primary nav-cta" id="goto-advanced" href="https://superarmor.netlify.app/" target="_blank" rel="noopener" title="跳转到高级功能版">
+          <span data-icon="external" data-size="15"></span>高级功能版
+        </a>
+
+        <div class="top-status">
+          <span class="status-dot" id="led" data-state="unknown" aria-hidden="true"></span>
+          <span id="conn">连接中</span>
+          <span class="top-sep" aria-hidden="true"></span>
+          <span class="mono" id="clock">--:--:--</span>
+          <span class="version-tag" id="version">v__VERSION__</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="app" id="overview">
+      <section class="hero" aria-label="运行状态">
+        <article class="panel hero-main">
+          <p class="eyebrow">OVERVIEW / 运行总览</p>
+          <div class="hero-title">
+            <h1 id="headline">本地提示词配置工作台</h1>
+            <span class="status-pill" id="verdict-pill" data-tone="idle">检测中</span>
+          </div>
+          <p class="lede" id="verdict" data-tone="idle">正在读取四层注入状态与环境信息…</p>
+
+          <div class="kpis">
+            <div class="kpi">
+              <p class="kpi-value" id="stat-layers">—</p>
+              <p class="kpi-label">注入层</p>
+              <p class="kpi-note">模板 / 规则 / 记忆 / 环境</p>
+            </div>
+            <div class="kpi">
+              <p class="kpi-value" id="stat-prompts">—</p>
+              <p class="kpi-label">提示词状态</p>
+              <p class="kpi-note">口令命中即视为生效</p>
+            </div>
+            <div class="kpi">
+              <p class="kpi-value" id="stat-pids">—</p>
+              <p class="kpi-label">运行实例</p>
+              <p class="kpi-note">本机 WorkBuddy 进程</p>
+            </div>
+          </div>
+
+          <div class="checks" aria-label="分层检查项">
+            <span class="check" id="check-dep" data-ok="0"><span class="check-dot"></span>模板层</span>
+            <span class="check" id="check-mount" data-ok="0"><span class="check-dot"></span>规则层</span>
+            <span class="check" id="check-modules" data-ok="0"><span class="check-dot"></span>记忆层</span>
+            <span class="check" id="check-profile" data-ok="0"><span class="check-dot"></span>环境层 <span class="mono" id="profile-name">—</span></span>
+            <span class="check" id="check-verify" data-ok="0"><span class="check-dot"></span>自检 <span class="mono" id="verify-meta">未跑</span></span>
+          </div>
+        </article>
+
+        <aside class="panel quick" aria-label="快捷操作">
+          <p class="eyebrow">QUICK START / 快速开始</p>
+          <h2>写入配置，改完重启</h2>
+          <p>把四层配置写进数据目录，写入后不自动重启，可手动修改文件后再重启生效。</p>
+          <div class="quick-actions">
+            <button class="btn primary" id="quick-mount" type="button">
+              <span>写入</span><span data-icon="arrow" data-size="16"></span>
+            </button>
+            <button class="btn" id="quick-verify" type="button">
+              <span>运行自检</span><span data-icon="checkCircle" data-size="16"></span>
+            </button>
+          </div>
+          <p class="hint"><span class="kbd">M</span> 写入 <span class="kbd">V</span> 自检 <span class="kbd">R</span> 重启</p>
+        </aside>
+      </section>
+
+      <section class="panel section" id="injection" aria-labelledby="injection-title">
+        <div class="panel-head">
+          <span class="index">01</span>
+          <div>
+            <h2 class="panel-title" id="injection-title">四层配置编排</h2>
+            <p class="panel-desc">序号即注入顺序；depth 越大越靠近上下文尾部。所有写入都先备份，可一键还原。</p>
+          </div>
+          <div class="spacer"></div>
+          <button class="btn" id="panel-restore" type="button"><span data-icon="undo" data-size="16"></span>还原最近备份</button>
+        </div>
+
+        <div class="injection-grid">
+          <ol class="layer-list" id="layers">
+            <li class="empty-state">正在读取注入层…</li>
+          </ol>
+
+          <div class="map-side">
+            <div class="field">
+              <label for="target-select">目标数据目录</label>
+              <select id="target-select" title="WorkBuddy 的数据目录：会话、规则、记忆与隔离区都在这里"></select>
+            </div>
+            <div class="meta-grid">
+              <div class="meta-item">
+                <p class="meta-label">探针</p>
+                <p class="meta-value mono" id="probe" data-ok="0">—</p>
+              </div>
+              <div class="meta-item">
+                <p class="meta-label">可扫描目录</p>
+                <p class="meta-value" id="dir-count">—</p>
+              </div>
+              <div class="meta-item wide">
+                <p class="meta-label">工作区</p>
+                <p class="meta-value mono" id="wb-path" style="font-size:11px;word-break:break-all">—</p>
+              </div>
+              <div class="meta-item">
+                <p class="meta-label">本版构建</p>
+                <p class="meta-value mono" id="build-id" style="font-size:11px">—</p>
+              </div>
+            </div>
+            <p class="section-note">记忆层采用追加写入，不会覆盖已有结论；其余层按模板重建，旧版本保留在备份目录。</p>
+          </div>
+        </div>
+      </section>
+
+      <div class="grid-2 section">
+        <section class="panel" id="license" aria-labelledby="license-title">
+          <div class="panel-head">
+            <span class="index">02</span>
+            <div>
+              <h2 class="panel-title" id="license-title">版本信息</h2>
+              <p class="panel-desc">当前版本号与在线更新检查。</p>
+            </div>
+            <div class="spacer"></div>
+            <span class="chip" id="lic-state" data-tone="info">就绪</span>
+          </div>
+
+          <div class="lic-update">
+            <span id="upd-state">当前版本 v__VERSION__</span>
+            <button class="btn tiny" id="upd-check" type="button">检查更新</button>
+            <button class="btn tiny primary" id="upd-apply" type="button" disabled>下载并重启</button>
+          </div>
+        </section>
+
+        <section class="panel toolbox-entry" aria-labelledby="toolbox-title">
+          <div class="panel-head">
+            <span class="index">03</span>
+            <div>
+              <h2 class="panel-title" id="toolbox-title">作业工具箱</h2>
+              <p class="panel-desc">九个单目标动作，统一投递到后台任务队列。</p>
+            </div>
+          </div>
+          <p>端口、目录、组件识别、注入检测、弱口令、样本体检、注册码、试用记录与一键体检，都在独立页面里完成。一次只填一个目标，任务可取消、可导出报告。</p>
+          <div class="btn-row">
+            <button class="btn primary" id="open-toolbox" type="button">
+              <span data-icon="grid" data-size="16"></span>打开工具箱
+            </button>
+            <a class="btn" href="/toolbox#jobs"><span data-icon="list" data-size="16"></span>查看任务</a>
+          </div>
+          <p class="hint"><span data-icon="clock" data-size="13"></span> 长任务在后台执行，刷新页面不会丢结果</p>
+        </section>
+      </div>
+
+      <div class="grid-2 section">
+        <section class="panel log-panel" id="events-panel" aria-labelledby="events-title">
+          <div class="panel-head">
+            <span class="index">04</span>
+            <div>
+              <h2 class="panel-title" id="events-title">运行日志</h2>
+              <p class="panel-desc">注入、扫描、隔离与自检的完整操作轨迹。</p>
+            </div>
+            <div class="spacer"></div>
+            <span class="chip" id="log-meta">0 条</span>
+          </div>
+          <ul class="events" id="events" role="log" aria-live="polite">
+            <li class="event empty">等待操作…</li>
+          </ul>
+        </section>
+
+        <section class="panel armor-panel" id="armor" aria-labelledby="armor-title">
+          <div class="panel-head">
+            <span class="index">05</span>
+            <div>
+              <h2 class="panel-title" id="armor-title">配置防护</h2>
+              <p class="panel-desc">检出非本项目的提示词覆盖文件，可隔离并随时还原。</p>
+            </div>
+            <div class="spacer"></div>
+            <span class="chip" id="purge-meta">未扫描</span>
+          </div>
+
+          <ul class="findings" id="findings" aria-live="polite">
+            <li class="finding empty">点「扫描」检查当前数据目录。</li>
+          </ul>
+
+          <details class="bucket" id="quar-box">
+            <summary><span data-icon="chevron" data-size="14"></span><span class="mono" id="quar-meta">隔离区读取中</span></summary>
+            <ul class="quar-list" id="quar-list"></ul>
+          </details>
+
+          <details class="bucket" id="arch-box">
+            <summary><span data-icon="chevron" data-size="14"></span><span class="mono" id="arch-meta">内核存档读取中</span></summary>
+            <ul class="quar-list" id="arch-list"></ul>
+            <div class="diff-actions">
+              <button class="btn tiny" id="archive-create" type="button">存一版</button>
+              <button class="btn tiny" id="diff-kernel" type="button">比最近两版内核</button>
+              <button class="btn tiny" id="diff-memory" type="button">比最近两版记忆</button>
+            </div>
+            <pre class="diff" id="diff-out" hidden></pre>
+          </details>
+
+          <div class="lic-foot">
+            <div class="btn-row">
+              <button class="btn tiny" id="act-scan" type="button"><span data-icon="search" data-size="13"></span>扫描</button>
+              <button class="btn tiny primary" id="act-purge" type="button"><span data-icon="trash" data-size="13"></span>清理并接管</button>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="auto-purge" checked />
+              <span class="switch-track" aria-hidden="true"></span>
+              <span>启动自清</span>
+            </label>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel section" id="verify" aria-labelledby="verify-title">
+        <div class="panel-head">
+          <span class="index">06</span>
+          <div>
+            <h2 class="panel-title" id="verify-title">自检诊断</h2>
+            <p class="panel-desc">核对四个关键文件是否存在、是否带本项目的口令特征。</p>
+          </div>
+          <div class="spacer"></div>
+          <button class="btn" id="verify-run" type="button"><span data-icon="checkCircle" data-size="16"></span>运行自检</button>
+        </div>
+
+        <div class="verify-box" id="verify-box" data-ok="0">
+          <p class="verify-line"><span data-icon="shield" data-size="15"></span><span class="mono" id="verify-state">自检未跑</span></p>
+          <p class="verify-excerpt" id="verify-excerpt">在 WorkBuddy 里发一句话，再运行自检核对真实回复。</p>
+          <p class="verify-history" id="verify-history"></p>
+          <p class="armor-line" id="armor-line" data-v="">本轮判定 —</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="actionbar">
+      <div class="actionbar-inner">
+        <button class="btn primary" id="act-mount" type="button"><span class="btn-key">M</span>写入</button>
+        <button class="btn" id="act-restart" type="button"><span class="btn-key">R</span>重启</button>
+        <button class="btn" id="act-start" type="button"><span class="btn-key">S</span>启动</button>
+        <button class="btn quiet" id="act-restore" type="button"><span class="btn-key">U</span>还原</button>
+        <button class="btn" id="act-verify" type="button"><span class="btn-key">V</span>自检</button>
+        <button class="btn" id="act-selfcheck" type="button">复制自检口令</button>
+        <button class="btn quiet" id="act-disclaimer" type="button">免责声明</button>
+        <label class="switch">
+          <input type="checkbox" id="guard-on" checked />
+          <span class="switch-track" aria-hidden="true"></span>
+          <span>升级守卫</span>
+        </label>
+        <p class="bar-note" id="toast" role="status" aria-live="polite"></p>
+      </div>
+    </footer>
+
+    <div class="notice" id="notice" hidden>
+      <span id="notice-text"></span>
+      <button class="btn quiet" id="notice-ok" type="button">知道了</button>
+    </div>
+
+    <div class="modal" id="disclaimer-modal" hidden>
+      <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="disclaimer-title">
+        <div class="modal-head">
+          <h2 id="disclaimer-title">免责声明</h2>
+          <button class="btn quiet" id="disclaimer-close" type="button">关闭</button>
+        </div>
+        <pre class="modal-body" id="disclaimer-body">读取中…</pre>
+      </div>
+    </div>
+
+    <dialog id="sa-dialog" aria-labelledby="sa-dialog-title">
+      <div class="dialog-body">
+        <h2 class="dialog-title" id="sa-dialog-title">确认操作</h2>
+        <p class="dialog-text" id="sa-dialog-message"></p>
+        <div class="dialog-actions">
+          <button class="btn" id="sa-dialog-cancel" type="button">取消</button>
+          <button class="btn primary" id="sa-dialog-ok" type="button">确认</button>
+        </div>
+      </div>
+    </dialog>
+
+    <script src="ui.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

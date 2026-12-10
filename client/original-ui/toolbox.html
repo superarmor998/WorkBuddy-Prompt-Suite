@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="console-token" content="__CONSOLE_TOKEN__" />
+    <meta name="color-scheme" content="light" />
+    <title>作业工具箱 · 本地控制台</title>
+    <link rel="icon" href="icon.ico" sizes="any" />
+    <link rel="icon" href="icon.png" type="image/png" sizes="512x512" />
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="toolbox.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/" aria-label="返回本地控制台工作台">
+          <span class="brand-mark" data-icon="shield" data-size="21"></span>
+          <span class="brand-text">
+            <span class="brand-name">提示词配置工作台</span>
+            <span class="brand-sub">作业工具箱</span>
+          </span>
+        </a>
+
+        <nav class="nav" aria-label="主导航">
+          <a href="/"><span data-icon="activity" data-size="15"></span>运行总览</a>
+          <a href="/#injection"><span data-icon="layers" data-size="15"></span>配置编排</a>
+          <a class="active" href="/toolbox"><span data-icon="grid" data-size="15"></span>工具箱</a>
+        </nav>
+
+        <div class="top-status">
+          <span class="status-dot" id="tb-led" data-state="ok" aria-hidden="true"></span>
+          <span id="tb-conn">后台就绪</span>
+          <span class="top-sep" aria-hidden="true"></span>
+          <span class="version-tag">v__VERSION__</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="app tb-app">
+      <section class="tb-hero">
+        <div>
+          <p class="eyebrow">TOOLBOX / 作业工具</p>
+          <h1 class="tb-title">作业工具箱</h1>
+          <p class="lede">九个动作，统一投递到后台任务队列。填一个目标，点一次按钮；长任务可离开页面，结果留在任务列表里。</p>
+        </div>
+        <div class="tb-hero-stat">
+          <p class="kpi-value" id="tb-total">0</p>
+          <p class="kpi-label">本页已投递任务</p>
+        </div>
+      </section>
+
+      <section class="panel tb-target-panel" aria-labelledby="target-title">
+        <div class="panel-head">
+          <span class="index">01</span>
+          <div>
+            <h2 class="panel-title" id="target-title">设定目标</h2>
+            <p class="panel-desc">网址、IP、host:port 都行；带参数的网址才能跑注入检测。</p>
+          </div>
+        </div>
+        <div class="tb-target-row">
+          <label class="sr-only" for="tb-target">目标网址或 IP</label>
+          <input id="tb-target" type="text" placeholder="http://example.com/a.php?id=1  或  192.168.1.10" autocomplete="off" spellcheck="false" />
+          <button class="btn primary tb-check" id="tb-check" type="button" data-tool="check">
+            <span data-icon="scan" data-size="16"></span>一键体检
+          </button>
+        </div>
+        <p class="hint"><span data-icon="clock" data-size="13"></span> 一键体检 = 端口 + 组件识别 + 目录探测；网址带参数时再加一轮注入检测。</p>
+      </section>
+
+      <div class="grid-2 section">
+        <section class="panel" aria-labelledby="remote-title">
+          <div class="panel-head">
+            <span class="index">02</span>
+            <div>
+              <h2 class="panel-title" id="remote-title">远程探测</h2>
+              <p class="panel-desc">只读探测，不写入目标；每个动作都能单独跑。</p>
+            </div>
+          </div>
+
+          <div class="tb-tool-grid">
+            <button class="tool-card" type="button" data-tool="ports">
+              <span class="tool-icon" data-icon="radar" data-size="19"></span>
+              <span class="tool-body"><span class="tool-title">端口扫描</span><span class="tool-sub">34 个常见端口，含数据库与远程管理</span></span>
+              <span class="tool-go" data-icon="arrow" data-size="16"></span>
+            </button>
+            <button class="tool-card" type="button" data-tool="dirs">
+              <span class="tool-icon" data-icon="folder" data-size="19"></span>
+              <span class="tool-body"><span class="tool-title">目录探测</span><span class="tool-sub">47 条常见路径，找后台、备份与配置</span></span>
+              <span class="tool-go" data-icon="arrow" data-size="16"></span>
+            </button>
+            <button class="tool-card" type="button" data-tool="poc">
+              <span class="tool-icon" data-icon="fingerprint" data-size="19"></span>
+              <span class="tool-body"><span class="tool-title">组件识别</span><span class="tool-sub">Shiro、Spring、ThinkPHP、Nacos、Docker 等</span></span>
+              <span class="tool-go" data-icon="arrow" data-size="16"></span>
+            </button>
+            <button class="tool-card" type="button" data-tool="webscan">
+              <span class="tool-icon" data-icon="terminal" data-size="19"></span>
+              <span class="tool-body"><span class="tool-title">注入检测</span><span class="tool-sub">SQL、XSS、文件包含、命令注入、开放跳转</span></span>
+              <span class="tool-go" data-icon="arrow" data-size="16"></span>
+            </button>
+            <button class="tool-card" type="button" data-tool="login">
+              <span class="tool-icon" data-icon="lock" data-size="19"></span>
+              <span class="tool-body"><span class="tool-title">弱口令探测</span><span class="tool-sub">7 个账号 × 12 个口令，命中即停</span></span>
+              <span class="tool-go" data-icon="arrow" data-size="16"></span>
+            </button>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="local-title">
+          <div class="panel-head">
+            <span class="index">03</span>
+            <div>
+              <h2 class="panel-title" id="local-title">本机检查</h2>
+              <p class="panel-desc">只读本机文件与注册表，不修改任何配置。</p>
+            </div>
+          </div>
+
+          <div class="tb-local">
+            <div class="tb-local-item">
+              <div>
+                <p class="tb-local-title">样本体检</p>
+                <p class="tb-local-sub">看架构、壳、反调试与许可检测。</p>
+              </div>
+              <div class="tb-inline">
+                <label class="sr-only" for="tb-file">样本路径</label>
+                <input id="tb-file" type="text" placeholder="D:\样本\目标.exe" autocomplete="off" spellcheck="false" />
+                <button class="btn" type="button" data-tool="pe">开始看</button>
+              </div>
+            </div>
+
+            <div class="tb-local-item">
+              <div>
+                <p class="tb-local-title">注册码演算</p>
+                <p class="tb-local-sub">按用户名生成五个候选码；不确定算法就选第一项。</p>
+              </div>
+              <div class="tb-inline">
+                <label class="sr-only" for="tb-kname">用户名</label>
+                <input id="tb-kname" type="text" placeholder="张三" autocomplete="off" />
+                <label class="sr-only" for="tb-kscheme">方案</label>
+                <select id="tb-kscheme">
+                  <option value="sumxor">sumxor（默认）</option>
+                  <option value="mod97">mod97</option>
+                  <option value="base32">base32</option>
+                  <option value="datecode">datecode</option>
+                </select>
+                <button class="btn" type="button" data-tool="keygen">算五个</button>
+              </div>
+            </div>
+
+            <div class="tb-local-item">
+              <div>
+                <p class="tb-local-title">试用记录</p>
+                <p class="tb-local-sub">翻注册表里带 trial / expire / 到期的键值，只读。</p>
+              </div>
+              <div class="tb-inline">
+                <button class="btn" type="button" data-tool="trial">开始翻</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel tb-results section" id="jobs" aria-labelledby="results-title">
+        <div class="panel-head">
+          <span class="index">04</span>
+          <div>
+            <h2 class="panel-title" id="results-title">任务队列与输出</h2>
+            <p class="panel-desc">任务在后台排队执行；完成后可单独导出 Markdown 报告。</p>
+          </div>
+          <div class="spacer"></div>
+          <span class="chip" id="tb-status" data-tone="info">空闲</span>
+        </div>
+
+        <div class="progress" aria-hidden="true"><span id="tb-progress-bar"></span></div>
+
+        <div class="tb-joblist" id="tb-jobs" aria-live="polite">
+          <p class="muted tb-jobempty">还没有任务。</p>
+        </div>
+
+        <div class="tb-result-head">
+          <p class="eyebrow">OUTPUT</p>
+          <div class="btn-row">
+            <button class="btn tiny" id="tb-export" type="button"><span data-icon="download" data-size="13"></span>导出输出</button>
+            <button class="btn tiny quiet" id="tb-clear" type="button"><span data-icon="trash" data-size="13"></span>清空</button>
+          </div>
+        </div>
+        <pre class="tb-result mono" id="tb-result">还没有跑任何东西。粘一个目标，点「一键体检」或下面任意动作。</pre>
+      </section>
+    </main>
+
+    <footer class="tb-foot">
+      <p>全部在本机执行，不向外部服务推送数据。工具只替你按按钮，使用范围由你自己确认。</p>
+    </footer>
+
+    <dialog id="sa-dialog" aria-labelledby="sa-dialog-title">
+      <div class="dialog-body">
+        <h2 class="dialog-title" id="sa-dialog-title">确认操作</h2>
+        <p class="dialog-text" id="sa-dialog-message"></p>
+        <div class="dialog-actions">
+          <button class="btn" id="sa-dialog-cancel" type="button">取消</button>
+          <button class="btn primary" id="sa-dialog-ok" type="button">确认</button>
+        </div>
+      </div>
+    </dialog>
+
+    <script src="ui.js"></script>
+    <script src="toolbox.js"></script>
+  </body>
+</html>

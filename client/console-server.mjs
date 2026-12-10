@@ -1,0 +1,400 @@
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import {
+  LIMITS,
+  PORT,
+  PRODUCT_NAME,
+  PRODUCT_TITLE,
+  STARTED_AT,
+  STATE_DIR,
+  VERSION,
+  BUILD_ID,
+  CHANNEL,
+  WORKBUDDY_HOME
+} from "./business/config.mjs";
+import {
+  HttpError,
+  applySecurityHeaders,
+  clientIp,
+  rateLimit,
+  readJson,
+  readToken,
+  sameOrigin,
+  sendError,
+  sendJson,
+  serveStatic,
+  tokenMatches
+} from "./business/http-util.mjs";
+import { bus } from "./business/bus.mjs";
+import { ackTerms, sessionConsentedNow, termsState } from "./terms-gate.mjs";
+import { TERMS_TEXT, TERMS_VERSION } from "./terms.mjs";
+import { buildPlan, getInjectionStatus, injectLayer, restoreLayer } from "./business/injector.mjs";
+import {
+  archiveList,
+  archiveRestore,
+  archiveState,
+  audit,
+  dataDirs,
+  diffArchive,
+  event,
+  events,
+  processAction,
+  quarantineAll,
+  quarantineFinding,
+  quarantineList,
+  quarantineRestore,
+  scanForeignArmor,
+  selfCheck,
+  updateStatus,
+  applyUpdate,
+  verifyHistory
+} from "./business/control.mjs";
+import { createJob, getJob, listJobs, cancelJob, JOB_TYPES, runDirect } from "./business/jobs.mjs";
+import { toMarkdown } from "./business/report.mjs";
+import { runtimeDir, IS_SEA } from "./runtime.mjs";
+import { ORIGINAL_ASSETS } from "./original-assets.mjs";
+globalThis.__SAW_ASSET__ = (rel) => {
+  const value = ORIGINAL_ASSETS[rel];
+  if (!value) return null;
+  return Buffer.from(value, "base64");
+};
+const PUBLIC_DIR = path.join(runtimeDir(), "original-ui");
+function assetText(file) {
+  try {
+    return fs.readFileSync(path.join(PUBLIC_DIR, file), "utf8");
+  } catch {
+  }
+  const value = ORIGINAL_ASSETS[file];
+  return value ? Buffer.from(value, "base64").toString("utf8") : "";
+}
+function renderPage(file, token) {
+  return assetText(file).replaceAll("__CONSOLE_TOKEN__", token || "").replaceAll("__VERSION__", VERSION).replaceAll("__BUILD__", BUILD_ID).replaceAll("__PRODUCT__", PRODUCT_NAME);
+}
+const log = (...args) => console.log((new Date()).toISOString(), ...args);
+function createConsoleServer(opts = {}) {
+  const token = opts.token || crypto.randomBytes(16).toString("hex");
+  const port = Number(opts.port) || PORT;
+  let onExit = opts.onExit || null;
+  function html(res, file) {
+    const body = renderPage(file, token);
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Content-Length": Buffer.byteLength(body)
+    });
+    res.end(body);
+  }
+  function redirect(res, location) {
+    res.writeHead(302, { Location: location, "Cache-Control": "no-store" });
+    res.end();
+  }
+  function badRequest(error) {
+    if (error instanceof HttpError) return error;
+    return new HttpError(400, String(error?.message || error).slice(0, 300), "BAD_REQUEST");
+  }
+  async function guard(operation) {
+    try {
+      return await operation();
+    } catch (error) {
+      throw badRequest(error);
+    }
+  }
+  function streamEvents(req, res) {
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-store",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no"
+    });
+    const send = (payload) => res.write(`data: ${JSON.stringify(payload)}
+
+`);
+    send({ type: "ready", payload: { version: VERSION, at: (new Date()).toISOString() } });
+    const listener = (payload) => send(payload);
+    bus.on("event", listener);
+    const heartbeat = setInterval(() => res.write(": ping\n\n"), LIMITS.sseHeartbeatMs);
+    heartbeat.unref();
+    const cleanup = () => {
+      clearInterval(heartbeat);
+      bus.off("event", listener);
+      try {
+        res.end();
+      } catch {
+      }
+    };
+    req.on("close", cleanup);
+    req.on("error", cleanup);
+  }
+  async function dispatch(req, res, url) {
+    const pathname = url.pathname;
+    const method = req.method || "GET";
+    if (method === "GET" || method === "HEAD") {
+      if (pathname === "/" || pathname === "/index.html") {
+        if (!sessionConsentedNow()) return redirect(res, "/terms");
+        return html(res, "index.html");
+      }
+      if (pathname === "/terms" || pathname === "/terms.html") return html(res, "terms.html");
+      if (pathname === "/toolbox" || pathname === "/toolbox.html") {
+        if (!sessionConsentedNow()) return redirect(res, "/terms");
+        return html(res, "toolbox.html");
+      }
+      if (!pathname.startsWith("/api/")) {
+        if (serveStatic(req, res, PUBLIC_DIR, pathname)) return;
+        res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("Not Found");
+        return;
+      }
+    }
+    if (!pathname.startsWith("/api/")) throw new HttpError(405, "方法不允许", "METHOD_NOT_ALLOWED");
+    if (!rateLimit(req)) throw new HttpError(429, "请求过于频繁，请稍后再试", "RATE_LIMITED");
+    const openApi = new Set([
+      "/api/terms/state",
+      "/api/terms/ack",
+      "/api/tray/exit"
+    ]);
+    const isOpen = openApi.has(pathname);
+    if (!tokenMatches(readToken(req), token)) {
+      throw new HttpError(401, "控制台口令无效：刷新页面后重试", "BAD_TOKEN");
+    }
+    const readOnly = method === "GET" || method === "HEAD";
+    const systemApi = pathname === "/api/system/info" || pathname === "/api/system/dirs";
+    if (!isOpen && !readOnly && !systemApi && !sessionConsentedNow()) {
+      throw new HttpError(403, "请先在控制台确认免责声明", "TERMS_REQUIRED");
+    }
+    if (method !== "GET" && method !== "HEAD" && !sameOrigin(req)) {
+      throw new HttpError(403, "拒绝跨站请求", "CROSS_ORIGIN");
+    }
+    if (pathname === "/api/system/info" && method === "GET") {
+      return sendJson(res, {
+        product: PRODUCT_NAME,
+        title: PRODUCT_TITLE,
+        version: VERSION,
+        build: BUILD_ID,
+        channel: CHANNEL,
+        platform: process.platform,
+        arch: process.arch,
+        node: process.version,
+        port,
+        pid: process.pid,
+        startedAt: new Date(STARTED_AT).toISOString(),
+        uptimeMs: Date.now() - STARTED_AT,
+        stateDir: STATE_DIR,
+        workBuddyHome: WORKBUDDY_HOME,
+        terms: termsState(),
+        jobTypes: JOB_TYPES,
+        limits: { bodyBytes: LIMITS.bodyBytes, jobConcurrency: LIMITS.jobConcurrency }
+      });
+    }
+    if (pathname === "/api/terms/state" && method === "GET") {
+      return sendJson(res, { ...termsState(), text: TERMS_TEXT, version: TERMS_VERSION });
+    }
+    if (pathname === "/api/terms/ack" && method === "POST") {
+      const body = await readJson(req).catch(() => ({}));
+      const st = ackTerms(body.confirmation || "我已经了解服务条款内容");
+      audit("terms-ack", { version: TERMS_VERSION });
+      return sendJson(res, st);
+    }
+    if (pathname === "/api/tray/exit" && method === "POST") {
+      sendJson(res, { ok: true });
+      setTimeout(() => {
+        try {
+          onExit && onExit();
+        } catch {
+        }
+      }, 120);
+      return;
+    }
+    if (pathname === "/api/injection/status" && method === "GET") return sendJson(res, getInjectionStatus());
+    if (pathname === "/api/injection/plan" && method === "GET") return sendJson(res, buildPlan());
+    if (pathname === "/api/injection/inject" && method === "POST") {
+      const body = await readJson(req);
+      const result = await guard(() => injectLayer(body.layer || "all", body.content));
+      event("inject", `注入完成：${result.changed.length} 个文件`, "ok");
+      audit("inject", { layer: body.layer || "all", files: result.changed });
+      return sendJson(res, result);
+    }
+    if (pathname === "/api/injection/restore" && method === "POST") {
+      const body = await readJson(req);
+      const result = await guard(() => restoreLayer(body.layer || "all"));
+      event("restore", `还原 ${result.restored.length} 个文件`, "warn");
+      audit("restore", { layer: body.layer || "all", files: result.restored });
+      return sendJson(res, result);
+    }
+    if (pathname === "/api/system/dirs" && method === "GET") return sendJson(res, { dirs: dataDirs() });
+    if (pathname === "/api/events" && method === "GET") {
+      return sendJson(res, { events: events(Number(url.searchParams.get("limit")) || 100) });
+    }
+    if (pathname === "/api/events" && method === "POST") {
+      const body = await readJson(req);
+      return sendJson(res, { events: events(100), entry: event("ui", String(body.message || "操作").slice(0, 200)) });
+    }
+    if (pathname === "/api/events/stream" && method === "GET") return streamEvents(req, res);
+    if (pathname === "/api/selfcheck" && method === "POST") return sendJson(res, selfCheck());
+    if (pathname === "/api/verify/history" && method === "GET") return sendJson(res, { history: verifyHistory() });
+    if (pathname === "/api/process" && method === "POST") {
+      const body = await readJson(req);
+      return sendJson(res, await guard(() => processAction(body.action)));
+    }
+    if (pathname === "/api/update/status" && method === "GET") return sendJson(res, updateStatus());
+    if (pathname === "/api/update/check" && method === "POST") return sendJson(res, updateStatus());
+    if (pathname === "/api/update/apply" && method === "POST") {
+      try {
+        return sendJson(res, applyUpdate());
+      } catch (error) {
+        throw new HttpError(409, error.message, "UPDATE_UNAVAILABLE");
+      }
+    }
+    if (pathname === "/api/armor/scan" && method === "POST") {
+      const body = await readJson(req);
+      const findings = scanForeignArmor(body.dirs);
+      event("scan", `外部配置扫描：${findings.length} 项`, findings.length ? "warn" : "info");
+      return sendJson(res, { findings, dirs: dataDirs() });
+    }
+    if (pathname === "/api/armor/quarantine" && method === "POST") {
+      const body = await readJson(req);
+      const result = await guard(() => body.file ? quarantineFinding(body.file) : quarantineAll(body.dirs));
+      return sendJson(res, body.file ? result : { results: result });
+    }
+    if (pathname === "/api/armor/quarantine/list" && method === "GET") return sendJson(res, { items: quarantineList() });
+    if (pathname === "/api/armor/quarantine/restore" && method === "POST") {
+      const body = await readJson(req);
+      return sendJson(res, await guard(() => quarantineRestore(body.id)));
+    }
+    if (pathname === "/api/archive/create" && method === "POST") {
+      const body = await readJson(req);
+      return sendJson(res, await guard(() => archiveState(body.label)));
+    }
+    if (pathname === "/api/archive/list" && method === "GET") return sendJson(res, { items: archiveList() });
+    if (pathname === "/api/archive/diff" && method === "GET") {
+      return sendJson(res, diffArchive(url.searchParams.get("kind") || "kernel"));
+    }
+    if (pathname === "/api/archive/restore" && method === "POST") {
+      const body = await readJson(req);
+      return sendJson(res, await guard(() => archiveRestore(body.id)));
+    }
+    if (pathname === "/api/jobs" && method === "GET") {
+      return sendJson(res, { jobs: listJobs(Number(url.searchParams.get("limit")) || 30) });
+    }
+    if (pathname === "/api/jobs" && method === "POST") {
+      const body = await readJson(req);
+      const type = String(body.type || "");
+      const params = body.params && typeof body.params === "object" ? body.params : body;
+      return sendJson(res, await guard(() => createJob(type, params)), 201);
+    }
+    const jobMatch = /^\/api\/jobs\/([A-Za-z0-9_]+)(\/cancel|\/report)?$/.exec(pathname);
+    if (jobMatch) {
+      const id = jobMatch[1];
+      const suffix = jobMatch[2] || "";
+      if (!suffix && method === "GET") {
+        const job = getJob(id);
+        if (!job) throw new HttpError(404, "任务不存在", "JOB_NOT_FOUND");
+        return sendJson(res, job);
+      }
+      if (suffix === "/cancel" && method === "POST") {
+        const job = cancelJob(id);
+        if (!job) throw new HttpError(404, "任务不存在", "JOB_NOT_FOUND");
+        return sendJson(res, job);
+      }
+      if (suffix === "/report" && method === "GET") {
+        const job = getJob(id);
+        if (!job) throw new HttpError(404, "任务不存在", "JOB_NOT_FOUND");
+        const format = url.searchParams.get("format") === "json" ? "json" : "md";
+        const safeName = `prompt-suite-${job.type}-${job.id.slice(0, 12)}.${format}`;
+        const body = format === "json" ? JSON.stringify(job, null, 2) : toMarkdown(job);
+        res.writeHead(200, {
+          "Content-Type": format === "json" ? "application/json; charset=utf-8" : "text/markdown; charset=utf-8",
+          "Content-Disposition": `attachment; filename="${safeName}"`,
+          "Cache-Control": "no-store",
+          "Content-Length": Buffer.byteLength(body)
+        });
+        return res.end(body);
+      }
+      throw new HttpError(405, "任务接口方法不允许", "METHOD_NOT_ALLOWED");
+    }
+    if (pathname === "/api/disclaimer" && method === "GET") {
+      return sendJson(res, { text: TERMS_TEXT });
+    }
+    const legacy = {
+      "/api/scan/check": ["oneclick", (body) => ({ target: body.target })],
+      "/api/scan/ports": ["ports", (body) => ({ host: body.host, ports: body.ports })],
+      "/api/scan/dirs": ["dirs", (body) => ({ url: body.url })],
+      "/api/scan/sqli": ["sqli", (body) => ({ url: body.url, parameter: body.parameter })],
+      "/api/scan/xss": ["xss", (body) => ({ url: body.url, parameter: body.parameter })],
+      "/api/scan/lfi": ["lfi", (body) => ({ url: body.url, parameter: body.parameter })],
+      "/api/scan/command": ["command", (body) => ({ url: body.url, parameter: body.parameter })],
+      "/api/scan/redirect": ["redirect", (body) => ({ url: body.url, parameter: body.parameter })],
+      "/api/scan/login": ["login", (body) => ({ url: body.url, options: body.options })],
+      "/api/scan/fingerprint": ["fingerprint", (body) => ({ url: body.url })],
+      "/api/scan/pe": ["pe", (body) => ({ file: body.file })],
+      "/api/scan/trial": ["trial", (body) => ({ options: body.options })],
+      "/api/scan/keygen": ["keygen", (body) => ({ username: body.username, scheme: body.scheme })]
+    };
+    if (legacy[pathname] && method === "POST") {
+      const [type, map] = legacy[pathname];
+      const body = await readJson(req);
+      const data = await guard(() => runDirect(type, map(body)));
+      if (pathname === "/api/scan/trial") return sendJson(res, data.results || []);
+      return sendJson(res, data);
+    }
+    throw new HttpError(404, "接口不存在", "NOT_FOUND");
+  }
+  const server = http.createServer((req, res) => {
+    applySecurityHeaders(res);
+    const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+    dispatch(req, res, url).catch((error) => {
+      if (res.headersSent) {
+        try {
+          res.end();
+        } catch {
+        }
+        return;
+      }
+      if (error instanceof HttpError) {
+        sendError(res, error.status, error.message, error.code);
+        return;
+      }
+      log("ERROR", req.method, url.pathname, clientIp(req), String(error?.message || error));
+      sendError(res, 500, "服务内部错误，请查看本机日志", "INTERNAL");
+    });
+  });
+  server.on("error", (error) => {
+    if (opts.onError) opts.onError(error);
+    else log("SERVER ERROR", error.message);
+  });
+  return {
+    token,
+    get port() {
+      return port;
+    },
+    server,
+    set onExit(fn) {
+      onExit = fn;
+    },
+    listen() {
+      return new Promise((resolve, reject) => {
+        const onError = (error) => {
+          server.off("listening", onListening);
+          reject(error);
+        };
+        const onListening = () => {
+          server.off("error", onError);
+          resolve(`http://127.0.0.1:${port}`);
+        };
+        server.once("error", onError);
+        server.once("listening", onListening);
+        server.listen(port, "127.0.0.1");
+      });
+    },
+    close() {
+      return new Promise((resolve) => {
+        server.close(() => resolve());
+        setTimeout(() => resolve(), 2500).unref();
+      });
+    }
+  };
+}
+export {
+  createConsoleServer
+};

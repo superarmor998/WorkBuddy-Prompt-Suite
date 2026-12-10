@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="console-token" content="__CONSOLE_TOKEN__" />
+  <title>使用条款 · __PRODUCT__</title>
+  <link rel="icon" href="icon.ico" sizes="any" />
+  
+</head>
+<body>
+  <form class="card" id="terms-form">
+    <header>
+      <h1>使用条款</h1>
+      <p>__PRODUCT__ · 版本 <span id="terms-version">—</span> · 请阅读到底部后确认</p>
+    </header>
+    <div class="body" id="terms-body" tabindex="0">正在读取使用条款…</div>
+    <div class="foot">
+      <div class="scroll-hint" id="scroll-hint">请滚动阅读全文，读到底部后解锁确认框。</div>
+      <label class="check" id="check-wrap">
+        <input type="checkbox" id="agree" disabled />
+        <span>我已经了解服务条款内容</span>
+      </label>
+      <button type="submit" id="confirm" disabled>确认进入控制台</button>
+      <div class="error" id="error"></div>
+    </div>
+  </form>
+  <script src="terms.js"></script>
+</body>
+</html>
