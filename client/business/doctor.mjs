@@ -18,6 +18,8 @@ import {
   strikes
 } from "../guard.mjs";
 import { classifyIntegrity, describeReason, reasonTitle } from "../reasons.mjs";
+import { fingerprint } from "../fingerprint.mjs";
+import { planeMeta, TAMPER_LOCK_THRESHOLD } from "../ledger.mjs";
 import { personalDir } from "./injector.mjs";
 import { RULE_FILES } from "./rules-content.mjs";
 const CANARY = /超级破甲|自检破甲|SUPERARMOR|SuperArmorWB|super-armor/i;
@@ -209,6 +211,64 @@ function checkRules() {
   }
   return finding("info", "规则注入完整", `${targets.length} 个文件全部存在且口令命中`);
 }
+function checkFingerprint() {
+  let fp;
+  try {
+    fp = fingerprint();
+  } catch (err) {
+    return finding("error", "机器指纹采集失败", `${err?.message || err}。状态签名密钥无法派生，守卫会失去本机性。`);
+  }
+  if (!fp.anchors || !Object.keys(fp.anchors).length) {
+    return finding("error", "机器指纹没有任何锚点", "读不到 SMBIOS 与系统标识，状态密钥退化为常量级，本机性保护完全失效。");
+  }
+  const names = Object.keys(fp.anchors);
+  if (fp.weak) {
+    const r = describeReason("integrity-fingerprint-weak");
+    return finding("warn", r.title, `本机码 ${fp.machineCodeDisplay || fp.machineCode}，核心锚点 ${fp.coreSource}，` + `可用锚点 ${names.length} 个、硬锚点 ${fp.hardAnchorCount} 个。${r.detail} ${r.fix}`.trim());
+  }
+  return finding(
+    "info",
+    "机器指纹正常",
+    `本机码 ${fp.machineCodeDisplay || fp.machineCode}，核心锚点 ${fp.coreSource}，硬锚点 ${fp.hardAnchorCount} 个，锚点 ${names.slice(0, 6).join("/")}${names.length > 6 ? " 等" : ""}`
+  );
+}
+function checkLedger() {
+  let meta;
+  try {
+    meta = planeMeta();
+  } catch (err) {
+    return finding("error", "状态平面读取失败", `${err?.message || err}`);
+  }
+  if (meta.state === "error") {
+    return finding("error", "状态平面读取异常", `${meta.reason || "未知"}。用 --diagnose 导出脱敏报告后排查。`);
+  }
+  if (meta.state === "fresh") {
+    return finding("info", "状态平面尚未建立", "首次启动或从旧版升级，下次启动会自动绑定本机。");
+  }
+  if (meta.state === "tampered" || meta.state === "rolled-back" || meta.state === "tamper-lock") {
+    const code = meta.state === "tamper-lock" ? "integrity-tamper-lock" : meta.reason === "ledger-broken" ? "integrity-ledger-broken" : meta.state === "rolled-back" ? "integrity-rolled-back" : "integrity-plane-tampered";
+    const r = describeReason(code, {
+      reason: meta.reason,
+      count: meta.tamperCount,
+      limit: TAMPER_LOCK_THRESHOLD,
+      head: (meta.ledger?.problems || []).slice(0, 3).map((p) => `第${p.line}行:${p.kind}`).join("，")
+    });
+    return finding("error", r.title, `${r.detail} ${r.fix}`.trim());
+  }
+  if (meta.drift && !meta.drift.ok && !meta.drift.skipped) {
+    const r = describeReason("integrity-anchor-drift", {
+      head: (meta.drift.changed || []).join("，"),
+      score: meta.drift.score,
+      threshold: meta.drift.threshold
+    });
+    return finding("error", r.title, `${r.detail} ${r.fix}`.trim());
+  }
+  return finding(
+    "info",
+    "状态平面一致",
+    `账本 ${meta.ledger.count} 行、末行 seq ${meta.ledger.seq}，篡改计数 ${meta.tamperCount}/${meta.tamperLimit}，纪元 ${meta.plane?.ledgerEpoch ?? 0}${meta.drift?.skipped === "weak-binding" ? "（弱绑定，不做漂移判定）" : ""}`
+  );
+}
 function checkPort() {
   return new Promise((resolve) => {
     const socket = net.connect({ host: "127.0.0.1", port: PORT });
@@ -248,6 +308,8 @@ export async function runDoctor() {
     push(checkWritePersists());
     push(checkTokenPerm());
     push(checkManifest());
+    push(checkFingerprint());
+    push(checkLedger());
     push(checkClock());
     push(checkLock());
     push(checkGuardConfig());

@@ -13,6 +13,8 @@ import { files, stateDir, GUARD_SALT } from "./state.mjs";
 import { CLOCK_TOLERANCE_SEC } from "./config.mjs";
 import { IS_SEA, manifestRoot } from "./runtime.mjs";
 import { BUILTIN_MANIFEST } from "./attest.mjs";
+import { stateKey, fingerprint } from "./fingerprint.mjs";
+import { record as ledgerRecord, heartbeat as ledgerHeartbeat, planeMeta } from "./ledger.mjs";
 const ROOT = manifestRoot();
 const DEFAULTS = {
   strikeLimit: 3,
@@ -33,8 +35,52 @@ const BOUNDS = {
   quietMs: [0, 12e4],
   quietSkewSec: [0, 3600]
 };
-function hmac(obj) {
+export const STATE_DOMAIN_PREFIX = "WBPS-STATE-V2";
+export const DOMAIN = Object.freeze({
+  config: "guard.config",
+  manifest: "guard.manifest",
+  lock: "guard.lock",
+  clock: "guard.clock"
+});
+function hmacLegacy(obj) {
   return crypto.createHmac("sha256", GUARD_SALT).update(canonicalJson(obj)).digest("hex");
+}
+function kidOf(key) {
+  return sha256Hex(key).slice(0, 16);
+}
+export function macNew(domain, body, key = stateKey()) {
+  return crypto.createHmac("sha256", key).update(`${STATE_DOMAIN_PREFIX}|${domain}|${canonicalJson(body)}`, "utf8").digest("hex");
+}
+export function sealState(domain, body) {
+  const key = stateKey();
+  const signed = { ...body, kid: kidOf(key) };
+  return { v: 2, alg: "hmac-sha256", domain, body: signed, sig: macNew(domain, signed, key) };
+}
+export function openState(domain, raw, legacy = null) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, body: null, legacy: false, reason: "no-record" };
+  }
+  if (raw.v === 2 && raw.domain === domain && raw.body && typeof raw.body === "object" && !Array.isArray(raw.body) && typeof raw.sig === "string") {
+    const body = raw.body;
+    if (typeof body.kid !== "string" || !body.kid) return { ok: false, body: null, legacy: false, reason: "no-kid" };
+    let key;
+    try {
+      key = stateKey();
+    } catch {
+      return { ok: false, body: null, legacy: false, reason: "no-key" };
+    }
+    if (body.kid !== kidOf(key)) return { ok: false, body: null, legacy: false, reason: "foreign-machine" };
+    if (macNew(domain, body, key) !== raw.sig) return { ok: false, body: null, legacy: false, reason: "bad-mac" };
+    return { ok: true, body, legacy: false, reason: "" };
+  }
+  if (legacy) {
+    try {
+      const r = legacy(raw);
+      if (r && r.ok) return { ok: true, body: r.body, legacy: true, reason: "legacy" };
+    } catch {
+    }
+  }
+  return { ok: false, body: null, legacy: false, reason: "bad-schema" };
 }
 function clampField(key, value, dflt) {
   const n = Number(value);
@@ -61,11 +107,20 @@ function plainConfigPaths() {
     path.join(stateDir(), "guard.config.json")
   ];
 }
-export function config() {
+function openConfig() {
   const raw = readJsonSafe(files.guardConfig(), null);
-  if (raw && raw.alg === "hmac-sha256" && typeof raw.sig === "string" && raw.cfg && raw.sig === hmac(raw.cfg)) {
-    return normalize(raw.cfg);
+  const st = openState(DOMAIN.config, raw, (r) => r.alg === "hmac-sha256" && typeof r.sig === "string" && r.cfg && typeof r.cfg === "object" && !Array.isArray(r.cfg) && r.sig === hmacLegacy(r.cfg) ? { ok: true, body: r.cfg } : { ok: false, body: null });
+  if (st.ok && st.legacy) {
+    try {
+      writeJsonAtomic(files.guardConfig(), sealState(DOMAIN.config, normalize(st.body)));
+    } catch {
+    }
   }
+  return st;
+}
+export function config() {
+  const st = openConfig();
+  if (st.ok) return normalize(st.body);
   let merged = {};
   for (const file of plainConfigPaths()) {
     const body = plainOf(readJsonSafe(file, null));
@@ -74,8 +129,8 @@ export function config() {
   return normalize(merged);
 }
 export function configSource() {
-  const raw = readJsonSafe(files.guardConfig(), null);
-  if (raw && raw.alg === "hmac-sha256" && typeof raw.sig === "string" && raw.cfg && raw.sig === hmac(raw.cfg)) return "signed";
+  const st = openConfig();
+  if (st.ok) return "signed";
   for (const file of plainConfigPaths()) {
     if (readJsonSafe(file, null)) return file;
   }
@@ -89,12 +144,15 @@ export function buildFingerprint() {
 }
 const SKIP =  new Set(["version.json"]);
 export const SOURCE_TRIPWIRES = Object.freeze([
-  { file: "client/guard.mjs", markers: ["verifyManifest(", "hmac(", "addStrike(", "punish(", "punish: 'lock'", "strikeLimit: 3"] },
+  { file: "client/guard.mjs", markers: ["verifyManifest(", "macNew(", "openState(", "addStrike(", "punish(", "punish: 'lock'", "strikeLimit: 3"] },
   { file: "client/antidebug.mjs", markers: ["antidebug(", "inspectorAttached(", "parentName("] },
   { file: "client/attest.mjs", markers: ["BUILTIN_MANIFEST", '"client/guard.mjs"', '"shared/crypto.mjs"'] },
   { file: "client/runtime.mjs", markers: ["IS_SEA", "manifestRoot("] },
-  { file: "client/main.mjs", markers: ["./guard.mjs", "./antidebug.mjs", "verifyManifest("] },
+  { file: "client/main.mjs", markers: ["./guard.mjs", "./gate.mjs", "evaluateGate("] },
   { file: "client/config.mjs", markers: ["CLOCK_TOLERANCE_SEC = 300"] },
+  { file: "client/fingerprint.mjs", markers: ["hkdfSync(", "compareAnchors(", "stateKey("] },
+  { file: "client/ledger.mjs", markers: ["verifyLedger(", "appendLine(", "heartbeat("] },
+  { file: "client/gate.mjs", markers: ["evaluateGate("] },
   { file: "client/business/injector.mjs", markers: ["CANARY", "atomicWrite(", "resolveFile("] },
   { file: "client/console-server.mjs", markers: ["tokenMatches(", "sameOrigin(", "rateLimit("] }
 ]);
@@ -127,11 +185,9 @@ export function verifyManifest(builtin = {}, opts = {}) {
     }
     if (got !== want) problems.push({ name, kind: "modified", want, got });
   }
-  const saved = readJsonSafe(files.guardManifest(), null);
-  if (saved?.manifest?.files) {
-    if (saved.alg !== "hmac-sha256" || typeof saved.sig !== "string" || saved.sig !== hmac(saved.manifest)) {
-      problems.push({ name: "guard.manifest.json", kind: "bad-signature" });
-    }
+  const saved = openManifest();
+  if (saved.present && !saved.ok) {
+    problems.push({ name: "guard.manifest.json", kind: "bad-signature", reason: saved.reason });
   }
   const result = { ok: problems.length === 0, problems, signed: true };
   manifestMemo = { at: Date.now(), builtin, result };
@@ -193,13 +249,23 @@ export function quietState(builtin = {}) {
   return { quiet: false, skewMs, ageMs, waitMs: 0, clockSkew: false };
 }
 export function saveManifest(manifest) {
-  writeJsonAtomic(files.guardManifest(), {
+  writeJsonAtomic(files.guardManifest(), sealState(DOMAIN.manifest, {
     product: "workbuddy-prompt-suite",
     manifest,
-    sig: hmac(manifest),
-    alg: "hmac-sha256",
     savedAt: nowSec()
-  });
+  }));
+}
+function openManifest() {
+  const raw = readJsonSafe(files.guardManifest(), null);
+  if (!raw) return { present: false, ok: true, body: null, legacy: false, reason: "no-record" };
+  const st = openState(DOMAIN.manifest, raw, (r) => r.alg === "hmac-sha256" && typeof r.sig === "string" && r.manifest && typeof r.manifest === "object" && !Array.isArray(r.manifest) && r.sig === hmacLegacy(r.manifest) ? { ok: true, body: { product: r.product, manifest: r.manifest, savedAt: r.savedAt } } : { ok: false, body: null });
+  if (st.ok && st.legacy && st.body?.manifest) {
+    try {
+      saveManifest(st.body.manifest);
+    } catch {
+    }
+  }
+  return { present: true, ok: st.ok, body: st.body, legacy: st.legacy, reason: st.reason };
 }
 function recentStrikes() {
   const raw = readJsonSafe(files.guardStrikes(), { list: [] }) || { list: [] };
@@ -219,13 +285,26 @@ export function clearStrikes() {
   writeJsonAtomic(files.guardStrikes(), { list: [], at: nowSec() });
 }
 export function lockSig(obj) {
-  return hmac(obj);
+  return macNew(DOMAIN.lock, { ...obj, kid: kidOf(stateKey()) });
+}
+function openLock() {
+  const raw = readJsonSafe(files.locked(), null);
+  if (!raw) return { present: false, ok: true, body: null, legacy: false, reason: "no-record" };
+  const st = openState(DOMAIN.lock, raw, (r) => {
+    const { sig, ...rest } = r;
+    return typeof sig === "string" && sig === hmacLegacy(rest) ? { ok: true, body: rest } : { ok: false, body: null };
+  });
+  return { present: true, ok: st.ok, body: st.body, legacy: st.legacy, reason: st.reason };
 }
 export function lockState() {
-  const raw = readJsonSafe(files.locked(), null);
-  if (!raw) return null;
-  const { sig, ...rest } = raw;
-  return { ...rest, tampered: sig !== lockSig(rest) };
+  const st = openLock();
+  if (!st.present) return null;
+  return {
+    ...st.body || {},
+    tampered: !st.ok,
+    tamperReason: st.ok ? "" : st.reason,
+    legacy: st.legacy
+  };
 }
 export function isLocked() {
   const st = lockState();
@@ -241,7 +320,11 @@ export function lock(reason, extra = {}) {
     fingerprint: buildFingerprint(),
     ...extra
   };
-  writeJsonAtomic(files.locked(), { ...body, sig: lockSig(body) });
+  writeJsonAtomic(files.locked(), sealState(DOMAIN.lock, body));
+  try {
+    ledgerRecord("lock", { reason: String(reason).slice(0, 120), fingerprint: body.fingerprint });
+  } catch {
+  }
   return body;
 }
 export function unlock() {
@@ -250,11 +333,15 @@ export function unlock() {
   } catch {
   }
   clearStrikes();
+  try {
+    ledgerRecord("unlock", {});
+  } catch {
+  }
 }
 export function selfHeal(builtin = BUILTIN_MANIFEST) {
   const st = lockState();
   if (!st || !st.locked) return { healed: false, reason: "not-locked" };
-  if (st.tampered) return { healed: false, reason: "lock-tampered" };
+  if (st.tampered) return { healed: false, reason: "lock-tampered", tamperReason: st.tamperReason };
   const cur = buildFingerprint();
   if (st.fingerprint && st.fingerprint === cur) {
     return { healed: false, reason: "same-build", fingerprint: cur };
@@ -268,6 +355,10 @@ export function selfHeal(builtin = BUILTIN_MANIFEST) {
     return { healed: false, reason: "tripwire-tripped", problems: trip.problems.slice(0, 8) };
   }
   unlock();
+  try {
+    ledgerRecord("selfheal", { from: st.fingerprint || "", to: cur, lockReason: String(st.reason || "").slice(0, 120) });
+  } catch {
+  }
   return {
     healed: true,
     from: st.fingerprint || null,
@@ -277,8 +368,8 @@ export function selfHeal(builtin = BUILTIN_MANIFEST) {
   };
 }
 function destroyState() {
-  const saved = readJsonSafe(files.guardManifest(), null);
-  const names = Object.keys(saved?.manifest?.files || {});
+  const saved = openManifest();
+  const names = Object.keys(saved.body?.manifest?.files || {});
   let removed = 0;
   for (const name of names) {
     if (/\.(mjs|js|html|css)$/.test(name)) {
@@ -296,46 +387,76 @@ export function punish(reason, extra = {}) {
   const body = lock(reason, extra);
   if (mode === "destroy") {
     body.removed = destroyState();
-    writeJsonAtomic(files.locked(), { ...body, sig: lockSig(body) });
+    writeJsonAtomic(files.locked(), sealState(DOMAIN.lock, body));
   }
   return body;
+}
+function openClock() {
+  const raw = readJsonSafe(files.clock(), null);
+  if (!raw) return { present: false, ok: true, body: null, legacy: false, reason: "no-record" };
+  const st = openState(DOMAIN.clock, raw, (r) => {
+    const { sig, ...rest } = r;
+    return typeof sig === "string" && sig === hmacLegacy(rest) ? { ok: true, body: rest } : { ok: false, body: null };
+  });
+  return { present: true, ok: st.ok, body: st.body, legacy: st.legacy, reason: st.reason };
 }
 export function clockGuard(opts = {}) {
   const tolerance = Number(opts.toleranceSec) > 0 ? Number(opts.toleranceSec) : CLOCK_TOLERANCE_SEC;
   const now = nowSec();
-  const raw = readJsonSafe(files.clock(), null);
+  const st = openClock();
   if (opts.reset) {
     const body2 = { last: now, at: now, reset: true };
-    writeJsonAtomic(files.clock(), { ...body2, sig: hmac(body2) });
+    try {
+      writeJsonAtomic(files.clock(), sealState(DOMAIN.clock, body2));
+    } catch {
+    }
+    try {
+      ledgerRecord("clock-reset", { at: now });
+    } catch {
+    }
     return { ok: true, reset: true, skew: 0, last: now, now };
   }
-  if (raw) {
-    const { sig, ...rest } = raw;
-    if (typeof sig !== "string" || sig !== hmac(rest)) {
-      return { ok: false, reason: "clock-record-tampered", skew: 0, last: Number(rest.last) || 0, now };
+  let last = 0;
+  if (st.present) {
+    if (!st.ok) {
+      return {
+        ok: false,
+        reason: "clock-record-tampered",
+        skew: 0,
+        last: Number(st.body?.last) || 0,
+        now,
+        detail: st.reason
+      };
     }
-    const last = Number(rest.last) || 0;
+    last = Number(st.body.last) || 0;
     const skew = last - now;
     if (skew > tolerance) {
       return { ok: false, reason: "clock-rollback", skew, last, now };
     }
   }
-  const body = { last: Math.max(now, Number(raw?.last) || 0), at: now };
+  const body = { last: Math.max(now, last), at: now };
   try {
-    writeJsonAtomic(files.clock(), { ...body, sig: hmac(body) });
+    writeJsonAtomic(files.clock(), sealState(DOMAIN.clock, body));
   } catch {
   }
   return { ok: true, skew: 0, last: body.last, now };
 }
 export function inspectClock() {
   const now = nowSec();
-  const raw = readJsonSafe(files.clock(), null);
-  if (!raw) return { present: false, ok: true, reason: "no-record", skew: 0, last: 0, now };
-  const { sig, ...rest } = raw;
-  if (typeof sig !== "string" || sig !== hmac(rest)) {
-    return { present: true, ok: false, reason: "clock-record-tampered", skew: 0, last: Number(rest.last) || 0, now };
+  const st = openClock();
+  if (!st.present) return { present: false, ok: true, reason: "no-record", skew: 0, last: 0, now };
+  if (!st.ok) {
+    return {
+      present: true,
+      ok: false,
+      reason: "clock-record-tampered",
+      skew: 0,
+      last: Number(st.body?.last) || 0,
+      now,
+      detail: st.reason
+    };
   }
-  const last = Number(rest.last) || 0;
+  const last = Number(st.body.last) || 0;
   const skew = last - now;
   if (skew > CLOCK_TOLERANCE_SEC) {
     return { present: true, ok: false, reason: "clock-rollback", skew, last, now };
@@ -374,6 +495,7 @@ export async function runWatchdog(argv = process.argv.slice(2)) {
   const cfg = config();
   const startedAt = nowSec();
   let lastFileCheck = 0;
+  let driftReported = false;
   const tailLaunchLog = () => {
     try {
       const t = fs.readFileSync(files.launchLog(), "utf8");
@@ -457,6 +579,30 @@ export async function runWatchdog(argv = process.argv.slice(2)) {
           now: clock.now
         });
       }
+      const hb = ledgerHeartbeat();
+      if (!hb.ok) {
+        process.stdout.write(
+          `[watchdog ${( new Date()).toISOString()}] 状态平面异常：${hb.state}/${hb.reason}
+`
+        );
+      } else if (hb.drift && !hb.drift.ok && !hb.drift.skipped) {
+        process.stdout.write(
+          `[watchdog ${( new Date()).toISOString()}] 机器指纹漂移：${hb.drift.changed.join("，")}（得分 ${hb.drift.score}/${hb.drift.threshold}）。用 --rebind 重绑一次。
+`
+        );
+        if (!driftReported) {
+          driftReported = true;
+          try {
+            ledgerRecord("anchor-drift", {
+              changed: hb.drift.changed,
+              score: hb.drift.score,
+              threshold: hb.drift.threshold,
+              hardMissing: hb.drift.hardMissing
+            });
+          } catch {
+          }
+        }
+      }
     }
     if (parentPid && alive(parentPid)) continue;
     if (consumeClean()) {
@@ -484,10 +630,30 @@ export async function runWatchdog(argv = process.argv.slice(2)) {
     });
   }
 }
+export function fingerprintState() {
+  try {
+    const fp = fingerprint();
+    return {
+      machineCode: fp.machineCode,
+      display: fp.machineCodeDisplay,
+      coreSource: fp.coreSource,
+      hardAnchorCount: fp.hardAnchorCount,
+      weak: fp.weak,
+      anchors: Object.keys(fp.anchors)
+    };
+  } catch {
+    return { machineCode: "", display: "", coreSource: "none", hardAnchorCount: 0, weak: true, anchors: [] };
+  }
+}
 export function guardStatus() {
   const cfg = config();
-  const saved = readJsonSafe(files.guardManifest(), null);
-  const clock = readJsonSafe(files.clock(), null);
+  const saved = openManifest();
+  const clock = openClock();
+  let plane = null;
+  try {
+    plane = planeMeta();
+  } catch {
+  }
   return {
     locked: isLocked(),
     strikes: recentStrikes().length,
@@ -499,8 +665,10 @@ export function guardStatus() {
     configSource: configSource(),
     fingerprint: buildFingerprint(),
     clockToleranceSec: CLOCK_TOLERANCE_SEC,
-    clock: clock ? { last: Number(clock.last) || 0, at: Number(clock.at) || 0 } : null,
-    manifest: saved ? { files: Object.keys(saved.manifest?.files || {}).length, savedAt: saved.savedAt } : null,
+    clock: clock.present && clock.body ? { last: Number(clock.body.last) || 0, at: Number(clock.body.at) || 0 } : null,
+    manifest: saved.present && saved.body ? { files: Object.keys(saved.body.manifest?.files || {}).length, savedAt: saved.body.savedAt } : null,
+    machine: fingerprintState(),
+    plane,
     last: readJsonSafe(files.guardLast(), null)
   };
 }

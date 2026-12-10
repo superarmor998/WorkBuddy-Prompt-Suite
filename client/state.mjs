@@ -13,6 +13,9 @@ export const files = {
   guardManifest: () => path.join(stateDir(), "guard.manifest.json"),
   guardStrikes: () => path.join(stateDir(), "guard-strikes.json"),
   guardLast: () => path.join(stateDir(), "guard-last.json"),
+  
+  guardPlane: () => path.join(stateDir(), "guard.plane.json"),
+  guardLedger: () => path.join(stateDir(), "guard.ledger.jsonl"),
   locked: () => path.join(stateDir(), "locked.json"),
   cleanExit: () => path.join(stateDir(), "clean-exit.json"),
   integrity: () => path.join(stateDir(), "integrity.json"),

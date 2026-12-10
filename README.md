@@ -14,9 +14,12 @@
 │  ├─ main.mjs                    # 入口：预检 → 完整性 → 控制台 → watchdog
 │  ├─ console-server.mjs          # 本地 HTTP 服务（页面 / 条款 / 业务 API）
 │  ├─ guard.mjs / antidebug.mjs   # 完整性清单 + 源码绊线 / 锁定 / 反调试与注入预检
+│  ├─ gate.mjs                    # 启动闸门单一决策点（反调试 → 重绑 → 状态平面 → 锁定 → 时钟 → 完整性）
+│  ├─ fingerprint.mjs             # SMBIOS 多锚点机器指纹 + HKDF 状态密钥 + k-of-n 漂移判定
+│  ├─ ledger.mjs                  # 状态平面：单调 sidecar + HMAC 链式账本 + 篡改计数
 │  ├─ reasons.mjs                 # 只读降级原因的单一文案源
 │  ├─ terms-gate.mjs / terms.mjs  # 条款闸门 / 条款正文与版本
-│  ├─ attest.mjs                  # 内置完整性清单（43 项 SHA-256）
+│  ├─ attest.mjs                  # 内置完整性清单（46 项 SHA-256）
 │  ├─ original-assets.mjs         # 内嵌界面资源索引（构建时生成，不入清单）
 │  ├─ state.mjs / runtime.mjs / config.mjs  # 状态目录 / 运行形态 / 常量
 │  ├─ license-client.mjs          # 本地版授权占位（恒为 active，不联网）
@@ -25,7 +28,7 @@
 │  │  ├─ injector.mjs             #   四层提示词注入 / 备份 / 还原 / 强度档位块
 │  │  ├─ control.mjs              #   事件、扫描隔离、内核存档、自检
 │  │  ├─ mode.mjs                 #   分析强度档位（lite / full / deep）
-│  │  ├─ doctor.mjs               #   环境诊断（清单、绊线、时钟、守卫、端口）
+│  │  ├─ doctor.mjs               #   环境诊断（清单、绊线、指纹、状态平面、时钟、守卫、端口）
 │  │  ├─ armor-score.mjs          #   回复质量判定
 │  │  ├─ rules-content.mjs        #   规则分册正文
 │  │  ├─ jobs.mjs                 #   任务队列（并发 3、进度、取消）
@@ -50,7 +53,7 @@
 
 ### 方式一：下载 exe（推荐）
 
-到 [Releases](../../releases) 下载 `WorkBuddyPromptSuite-v0.2.0.exe`，双击运行。
+到 [Releases](../../releases) 下载 `WorkBuddyPromptSuite-v0.3.0.exe`，双击运行。
 浏览器会自动打开控制台 `http://127.0.0.1:7813`。
 
 ### 方式二：源码直跑
@@ -66,11 +69,13 @@
 ```bash
 node client/main.mjs              # 启动控制台（自动开浏览器）
 node client/main.mjs --status     # 只打印状态，不启动服务
-node client/main.mjs --doctor     # 环境诊断（清单 / 绊线 / 时钟 / 守卫 / 端口）
+node client/main.mjs --doctor     # 环境诊断（清单 / 绊线 / 指纹 / 状态平面 / 时钟 / 守卫 / 端口）
+node client/main.mjs --diagnose   # 导出脱敏诊断报告（不含密钥与原始锚点）
 node client/main.mjs --port 7899  # 指定端口
 node client/main.mjs --no-browser # 不自动开浏览器
 node client/main.mjs --strict     # 反调试预检命中即中止（默认只记录）
 node client/main.mjs --reset-clock # 校准系统时间后复位时钟记录
+node client/main.mjs --rebind     # 换硬件 / 克隆虚机后重绑本机一次
 ```
 
 客户端**没有任何第三方运行时依赖**，不需要 `npm install` 就能跑。
@@ -179,13 +184,14 @@ node client/main.mjs --reset-clock # 校准系统时间后复位时钟记录
 | 🧩 **配置编排** | 把「身份 / 规则 / 记忆 / 操作者画像」四层提示词按固定顺序写入 WorkBuddy 数据目录，支持计划预览、备份、还原 |
 | 🎚️ **强度档位** | `lite / full / deep` 三档分析强度契约，切换后写入规则层生效 |
 | 🖥️ **本地控制台** | 托盘 + 浏览器 UI，仅监听 `127.0.0.1:7813`，带 token 鉴权与同源校验 |
-| 🩺 **环境诊断** | `--doctor` 一次跑完清单、源码绊线、时钟、守卫、注入状态与端口占用 |
+| 🩺 **环境诊断** | `--doctor` 一次跑完清单、源码绊线、机器指纹、状态平面、时钟、守卫、注入状态与端口占用 |
+| 🔍 **脱敏报告** | `--diagnose` 导出可直接发给客服的诊断报告，不含密钥、令牌与原始锚点摘要 |
 | 📊 **回复质量判定** | 对回复做结构化打分，输出可复查的判定依据 |
 | 🧹 **自检与隔离** | 四层文件存在性与特征核对；扫描外部配置覆盖项，支持隔离与还原 |
 | 🗂️ **内核存档** | 规则 / 记忆 / SOUL 存档、两版差异对比、按存档还原 |
 | 🧰 **作业工具箱** | 九个单目标动作，统一投递到后台任务队列（并发 3），可导出 Markdown 报告 |
 | 🚧 **条款闸门** | 条款正文滚动到底部才解锁勾选；每次启动都需重新确认，未确认时业务操作一律不可用 |
-| 🛡️ **本地防护** | 完整性清单 + 源码绊线双维度校验、watchdog 巡检、反调试与预加载注入预检、strike 锁定 |
+| 🛡️ **本地防护** | 完整性清单 + 源码绊线双维度校验、机器指纹绑定、状态平面与链式账本、watchdog 巡检、反调试与预加载注入预检、strike 锁定 |
 | 🔒 **零联网** | 不采集、不上报任何本机信息，全程无对外网络请求 |
 
 ---
@@ -194,8 +200,11 @@ node client/main.mjs --reset-clock # 校准系统时间后复位时钟记录
 
 | 场景 | 防护 |
 |---|---|
-| 程序被篡改 | 启动时校验 43 项文件 SHA-256，任一不符即进入只读降级 |
-| 清单被重算 | 源码绊线独立校验 8 个文件 24 处关键调用与安全常量，清单重算后仍然生效 |
+| 程序被篡改 | 启动时校验 46 项文件 SHA-256，任一不符即进入只读降级 |
+| 清单被重算 | 源码绊线独立校验 11 个文件 32 处关键调用与安全常量，清单重算后仍然生效 |
+| 状态被搬运 | 每份状态记录用域分离 HMAC 签名，签名密钥由机器指纹 HKDF 派生；换机重放即失效 |
+| 状态被回滚 | 单调 sidecar + HMAC 链式账本：删改任一行或删整个状态平面都会留下证据并累计篡改计数 |
+| 换硬件 / 克隆虚机 | 锚点 k-of-n 漂移判定，硬锚点失配即只读；确认后用 `--rebind` 重绑本机一次 |
 | 运行时破坏 | watchdog 独立进程巡检，异常累计 strike 触发锁定 |
 | 预加载注入 | 启动时扫描命令行、启动参数与 `NODE_OPTIONS` 里的 `--require` / `--import` / `--loader` / `--eval` / `-e` |
 | 调试器分析 | 反调试预检（源码模式仅记录，exe 形态严格拦截） |
@@ -203,9 +212,11 @@ node client/main.mjs --reset-clock # 校准系统时间后复位时钟记录
 | 跨站请求 | 同源校验、token 鉴权、接口限流 |
 
 只读降级时所有写接口返回 403，读接口与诊断照常可用；降级原因由单一文案源统一给出，
-控制台、`--doctor` 与启动日志三处口径一致。
+控制台、`--doctor` 与启动日志三处口径一致。状态记录被破坏时**一律只读降级，不硬锁**——
+指纹漂移只记录不惩罚，避免正常换硬件把用户挡在门外。
 
-本地控制台仅监听 `127.0.0.1`；状态目录为 `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。
+本地控制台仅监听 `127.0.0.1`；状态目录为 `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`，
+其中 `guard.plane.json` 为状态平面、`guard.ledger.jsonl` 为链式账本。
 
 ---
 
@@ -227,6 +238,8 @@ node client/main.mjs --reset-clock # 校准系统时间后复位时钟记录
 - 清单本身可以被重算（`client/attest.mjs` 不在清单内），所以另设源码绊线作为第二道；
   绊线钉住的是「放宽即失效」的安全常量，调整这些常量时必须同步更新 `guard.mjs` 的 `SOURCE_TRIPWIRES`。
 - 单文件 exe 形态只校验随包的 `md` / `txt` 资源，不校验源码绊线（源码已不在包内）。
+- 状态平面只在本机绑定时建立；旧版本状态记录会在首次启动时自动迁移到新签名格式。
+- 篡改计数达到阈值后进入只读锁定，需要人工排查后清空状态目录才能恢复。
 - 状态目录与 WorkBuddy 自身数据目录隔离，互不读写。
 
 ---

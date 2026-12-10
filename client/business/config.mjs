@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { stateDir } from "../state.mjs";
 export const PRODUCT_NAME = "WorkBuddy Prompt Suite";
 export const PRODUCT_TITLE = "WorkBuddy Prompt Suite";
-const SOURCE_VERSION = "0.2.0";
+const SOURCE_VERSION = "0.3.0";
 function injectedVersion() {
   if (typeof __SAW_VERSION__ !== "undefined") return __SAW_VERSION__;
   return SOURCE_VERSION;
