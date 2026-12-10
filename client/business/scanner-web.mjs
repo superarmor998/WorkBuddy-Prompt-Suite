@@ -13,7 +13,7 @@ import {
   buildParameterUrl,
   withTimeout
 } from "./scanner-runtime.mjs";
-const COMMON_PORTS = Object.freeze([
+export const COMMON_PORTS = Object.freeze([
   20,
   21,
   22,
@@ -60,7 +60,7 @@ const COMMON_PORTS = Object.freeze([
   11211,
   27017
 ]);
-const DIRECTORY_PATHS = Object.freeze([
+export const DIRECTORY_PATHS = Object.freeze([
   "/admin",
   "/admin.php",
   "/administrator",
@@ -157,7 +157,7 @@ async function connectPort(address, port, timeout) {
     }
   });
 }
-async function scanPorts(host, ports = null) {
+export async function scanPorts(host, ports = null) {
   const selected = ports == null ? [...COMMON_PORTS] : [...new Set((Array.isArray(ports) ? ports : String(ports).split(",")).map(Number).filter((port) => Number.isInteger(port) && port >= 1 && port <= 65535))].slice(0, 1024);
   if (!selected.length) throw new Error("没有有效端口");
   const target = await resolveHost(host);
@@ -169,7 +169,7 @@ async function scanPorts(host, ports = null) {
   ).catch(() => ({ port, open: false })));
   return results.filter((result) => result.open).map(({ port, open }) => ({ port, open }));
 }
-async function scanDirs(baseUrl) {
+export async function scanDirs(baseUrl) {
   const { url: base } = await resolveHttpUrl(baseUrl);
   return (await mapLimit(DIRECTORY_PATHS, LIMITS.concurrency, async (pathname) => {
     const url = new URL(pathname, base);
@@ -191,7 +191,7 @@ async function scanDirs(baseUrl) {
 async function baseline(url) {
   return request(url, { timeout: 5e3, maxBytes: 256 * 1024 });
 }
-async function scanSQLi(input) {
+export async function scanSQLi(input) {
   const base = await baseline(input);
   const cases = [
     { type: "boolean-true", payload: "' AND '1'='1" },
@@ -237,7 +237,7 @@ async function scanSQLi(input) {
   }
   return results;
 }
-async function scanXSS(input) {
+export async function scanXSS(input) {
   const marker = `sa${Date.now().toString(36)}`;
   const payload = `<script>alert('${marker}')<\/script>`;
   const { url, parameter } = buildParameterUrl(input, payload);
@@ -248,7 +248,7 @@ async function scanXSS(input) {
   }
   return [];
 }
-async function scanLFI(input) {
+export async function scanLFI(input) {
   const tests = [
     { payload: "../../../../etc/passwd", pattern: /root:.*:0:0:/, platform: "linux" },
     { payload: "..\\..\\..\\..\\windows\\win.ini", pattern: /\[fonts\]|\[extensions\]/i, platform: "windows" },
@@ -272,7 +272,7 @@ async function scanLFI(input) {
     return null;
   })).filter(Boolean);
 }
-async function scanCommandInjection(input) {
+export async function scanCommandInjection(input) {
   const marker = `sa${Date.now().toString(36)}`;
   const tests = [
     { payload: `;echo ${marker}`, shell: "unix" },
@@ -297,7 +297,7 @@ async function scanCommandInjection(input) {
     return null;
   })).filter(Boolean);
 }
-async function scanOpenRedirect(input) {
+export async function scanOpenRedirect(input) {
   const destination = "https://example.com/prompt-suite-redirect-check";
   const payloads = [destination, "//example.com/prompt-suite-redirect-check"];
   return (await mapLimit(payloads, 2, async (payload) => {
@@ -458,7 +458,7 @@ async function connectWithBanner(host, port, payload, timeout, binary = false, c
     }
   });
 }
-async function fingerprint(input, options = {}) {
+export async function fingerprint(input, options = {}) {
   const results = [];
   const text = String(input ?? "").trim();
   if (!text) throw new Error("目标不能为空");
@@ -509,7 +509,7 @@ async function loginRequest(base, username, password) {
   }
   return { username, password, success: false, error: lastError || "登录请求失败" };
 }
-async function weakLogin(input, options = {}) {
+export async function weakLogin(input, options = {}) {
   const { url } = await resolveHttpUrl(input);
   const delay = clampInteger(options.delay ?? options.delayMs, 0, 6e4, 500);
   const timeout = clampInteger(options.timeout, 1e3, 3e5, 12e4);
@@ -531,7 +531,7 @@ async function weakLogin(input, options = {}) {
   }
   return results;
 }
-async function oneClick(target) {
+export async function oneClick(target) {
   const started = Date.now();
   const report = { target, startedAt: new Date(started).toISOString(), tasks: {}, errors: [] };
   const text = String(target ?? "").trim();
@@ -568,20 +568,6 @@ async function oneClick(target) {
     report[item.name] = item.results;
   }
   report.elapsed = Date.now() - started;
-  report.finishedAt = (new Date()).toISOString();
+  report.finishedAt = ( new Date()).toISOString();
   return report;
 }
-export {
-  COMMON_PORTS,
-  DIRECTORY_PATHS,
-  fingerprint,
-  oneClick,
-  scanCommandInjection,
-  scanDirs,
-  scanLFI,
-  scanOpenRedirect,
-  scanPorts,
-  scanSQLi,
-  scanXSS,
-  weakLogin
-};

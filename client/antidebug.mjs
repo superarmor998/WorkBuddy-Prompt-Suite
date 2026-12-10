@@ -62,7 +62,34 @@ function inspectorAttached() {
     return false;
   }
 }
-function antidebug({ checkParent = true } = {}) {
+const PRELOAD_FLAGS = [
+  "--require",
+  "--import",
+  "--loader",
+  "--experimental-loader",
+  "--eval",
+  "-e"
+];
+function findPreloadFlag(text) {
+  if (!text) return "";
+  for (const flag of PRELOAD_FLAGS) {
+    const re = new RegExp(`(?:^|\\s)${flag.replace(/-/g, "\\-")}(?=[\\s=]|$)`);
+    if (re.test(text)) return flag;
+  }
+  return "";
+}
+function matchTool(name) {
+  for (const tool of TOOLS) {
+    if (tool.length <= 3) {
+      const re = new RegExp(`(^|[^a-z0-9])${tool}([^a-z0-9]|$)`);
+      if (re.test(name)) return tool;
+    } else if (name.includes(tool)) {
+      return tool;
+    }
+  }
+  return "";
+}
+export function antidebug({ checkParent = true, strict = false } = {}) {
   const fatal = [];
   const suspicious = [];
   const execArgs = process.execArgv.join(" ");
@@ -75,20 +102,30 @@ function antidebug({ checkParent = true } = {}) {
   if (/--allow-natives-syntax|--expose-gc|--expose-internals/.test(execArgs)) {
     fatal.push("开了 V8 内部后门参数");
   }
+  const preloadSources = [
+    ["命令行", execArgs],
+    ["启动参数", argv],
+    ["NODE_OPTIONS", nodeOpts]
+  ];
+  for (const [where, text] of preloadSources) {
+    const flag = findPreloadFlag(text);
+    if (flag) fatal.push(`${where}里带 ${flag}（预加载/内联执行注入）`);
+  }
   if (process.env.FRIDA_HOST || process.env.FRIDA_DEVICE || process.env.__FRIDA_HOST) {
     fatal.push("环境里有 Frida 注入痕迹");
   }
   if (checkParent) {
     const p = parentName();
     if (p) {
-      const hit2 = TOOLS.find((t) => p.includes(t));
-      if (hit2) suspicious.push(`父进程是分析工具：${p}`);
+      const tool = matchTool(p);
+      if (tool) {
+        const note = `父进程是分析工具：${p}`;
+        if (strict) fatal.push(note);
+        else suspicious.push(note);
+      }
     }
   }
   const hit = fatal.length > 0 || suspicious.length > 0;
   const detail = [...fatal, ...suspicious].join("；");
-  return { hit, fatal, suspicious, detail };
+  return { hit, fatal, suspicious, detail, strict };
 }
-export {
-  antidebug
-};

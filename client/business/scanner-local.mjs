@@ -38,7 +38,7 @@ function hasBytes(data, text) {
   const utf16 = Buffer.from(text, "utf16le");
   return data.includes(utf8) || data.includes(ascii) || data.includes(utf16);
 }
-function analyzePE(filePath) {
+export function analyzePE(filePath) {
   const resolved = path.resolve(String(filePath ?? "").trim());
   if (!String(filePath ?? "").trim() || !fs.existsSync(resolved)) return { error: "文件不存在" };
   let stat;
@@ -131,7 +131,7 @@ function analyzePE(filePath) {
     const clr = directory(14);
     result.isDotNet = Boolean(clr?.rva && clr.size >= 72) || data.includes(Buffer.from("BSJB", "ascii"));
     const importDirectory = directory(1);
-    const importedNames = new Set();
+    const importedNames =  new Set();
     if (importDirectory?.rva) {
       const start = rvaToOffset(importDirectory.rva);
       if (start !== null) {
@@ -201,7 +201,7 @@ function base32Key(username, seed) {
   return `SA1-${code.padEnd(16, "A")}`;
 }
 function datecodeKey(username, seed) {
-  const now = new Date();
+  const now =  new Date();
   const year = now.getFullYear() + seed;
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
@@ -210,13 +210,13 @@ function datecodeKey(username, seed) {
   return `SA1-${year}${month}${day}-${hash.toString(16).padStart(4, "0").toUpperCase()}`;
 }
 const SCHEMES = { sumxor: sumxorKey, mod97: mod97Key, base32: base32Key, datecode: datecodeKey };
-function keygen(username, scheme = "sumxor") {
+export function keygen(username, scheme = "sumxor") {
   const name = String(username ?? "");
   if (!name) throw new Error("用户名不能为空");
   const generator = SCHEMES[String(scheme || "sumxor").toLowerCase()] || sumxorKey;
   return Array.from({ length: 5 }, (_, seed) => generator(name, seed));
 }
-async function scanTrialRegistry(options = {}) {
+export async function scanTrialRegistry(options = {}) {
   if (process.platform !== "win32") return [{ error: "注册表扫描仅支持 Windows" }];
   const roots = ["HKCU\\Software", "HKLM\\Software", "HKLM\\Software\\WOW6432Node"];
   const patterns = ["trial", "expire", "到期"];
@@ -260,8 +260,3 @@ async function scanTrialRegistry(options = {}) {
   }
   return results;
 }
-export {
-  analyzePE,
-  keygen,
-  scanTrialRegistry
-};

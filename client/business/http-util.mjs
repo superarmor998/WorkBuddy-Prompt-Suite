@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { LIMITS, MIME, STATIC_ALLOW } from "./config.mjs";
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(status, message, code = "") {
     super(message);
     this.status = status;
@@ -28,10 +28,10 @@ const SECURITY_HEADERS = {
     "form-action 'self'"
   ].join("; ")
 };
-function applySecurityHeaders(res) {
+export function applySecurityHeaders(res) {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
 }
-function sendJson(res, data, status = 200) {
+export function sendJson(res, data, status = 200) {
   const body = JSON.stringify(data);
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
@@ -40,10 +40,10 @@ function sendJson(res, data, status = 200) {
   });
   res.end(body);
 }
-function sendError(res, status, message, code = "") {
+export function sendError(res, status, message, code = "") {
   sendJson(res, { error: message, ...code ? { code } : {} }, status);
 }
-function readJson(req) {
+export function readJson(req) {
   return new Promise((resolve, reject) => {
     const type = String(req.headers["content-type"] || "");
     let size = 0;
@@ -85,11 +85,11 @@ function readJson(req) {
     req.on("error", reject);
   });
 }
-function clientIp(req) {
+export function clientIp(req) {
   return req.socket?.remoteAddress || "local";
 }
-const buckets = new Map();
-function rateLimit(req, max = LIMITS.rateMax, windowMs = LIMITS.rateWindowMs, scope = "global") {
+const buckets =  new Map();
+export function rateLimit(req, max = LIMITS.rateMax, windowMs = LIMITS.rateWindowMs, scope = "global") {
   const key = `${scope}:${clientIp(req)}`;
   const now = Date.now();
   const bucket = buckets.get(key);
@@ -107,7 +107,7 @@ const sweeper = setInterval(() => {
   }
 }, 5 * 60 * 1e3);
 sweeper.unref();
-function sameOrigin(req) {
+export function sameOrigin(req) {
   const origin = req.headers.origin;
   if (!origin) return true;
   try {
@@ -117,20 +117,20 @@ function sameOrigin(req) {
     return false;
   }
 }
-function tokenMatches(provided, expected) {
+export function tokenMatches(provided, expected) {
   if (typeof provided !== "string" || typeof expected !== "string") return false;
   const a = crypto.createHash("sha256").update(provided).digest();
   const b = crypto.createHash("sha256").update(expected).digest();
   return crypto.timingSafeEqual(a, b);
 }
-function readToken(req) {
+export function readToken(req) {
   const header = req.headers["x-console-token"];
   if (typeof header === "string" && header) return header;
   const auth = String(req.headers.authorization || "");
   if (auth.startsWith("Bearer ")) return auth.slice(7);
   return "";
 }
-function safeRelPath(pathname) {
+export function safeRelPath(pathname) {
   let decoded;
   try {
     decoded = decodeURIComponent(pathname);
@@ -144,7 +144,7 @@ function safeRelPath(pathname) {
   if (segments.some((segment) => !segment || segment.startsWith("."))) return null;
   return normalized;
 }
-function serveStatic(req, res, root, pathname) {
+export function serveStatic(req, res, root, pathname) {
   const rel = safeRelPath(pathname);
   if (!rel) return false;
   const ext = path.extname(rel).toLowerCase();
@@ -211,7 +211,7 @@ function serveEmbedded(req, res, rel, ext) {
   else res.end(body);
   return true;
 }
-function readTextFile(file, limit = LIMITS.scannedFileBytes) {
+export function readTextFile(file, limit = LIMITS.scannedFileBytes) {
   try {
     const stat = fs.statSync(file);
     if (!stat.isFile() || stat.size > limit) return null;
@@ -220,18 +220,3 @@ function readTextFile(file, limit = LIMITS.scannedFileBytes) {
     return null;
   }
 }
-export {
-  HttpError,
-  applySecurityHeaders,
-  clientIp,
-  rateLimit,
-  readJson,
-  readTextFile,
-  readToken,
-  safeRelPath,
-  sameOrigin,
-  sendError,
-  sendJson,
-  serveStatic,
-  tokenMatches
-};

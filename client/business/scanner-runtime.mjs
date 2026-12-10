@@ -1,22 +1,22 @@
 import net from "node:net";
 import dns from "node:dns/promises";
-const LIMITS = Object.freeze({
+export const LIMITS = Object.freeze({
   concurrency: 8,
   connectTimeout: 2e3,
   requestTimeout: 5e3,
   responseBytes: 1024 * 1024
 });
-function clampInteger(value, min, max, fallback) {
+export function clampInteger(value, min, max, fallback) {
   const number = Number(value);
   if (!Number.isFinite(number)) return fallback;
   return Math.min(max, Math.max(min, Math.trunc(number)));
 }
-function errorText(error) {
+export function errorText(error) {
   if (error?.name === "TimeoutError") return "请求超时";
   if (error?.name === "AbortError") return "操作已取消";
   return String(error?.message || error || "未知错误").slice(0, 300);
 }
-async function mapLimit(items, limit, worker) {
+export async function mapLimit(items, limit, worker) {
   const results = new Array(items.length);
   let next = 0;
   const count = Math.min(items.length, clampInteger(limit, 1, 64, LIMITS.concurrency));
@@ -34,7 +34,7 @@ async function mapLimit(items, limit, worker) {
   await Promise.all(Array.from({ length: count }, run));
   return results;
 }
-async function withTimeout(operation, timeout, message = "操作超时") {
+export async function withTimeout(operation, timeout, message = "操作超时") {
   const signal = AbortSignal.timeout(clampInteger(timeout, 100, 6e4, LIMITS.requestTimeout));
   return new Promise((resolve, reject) => {
     const onAbort = () => reject(new Error(message));
@@ -42,7 +42,7 @@ async function withTimeout(operation, timeout, message = "操作超时") {
     Promise.resolve().then(operation).then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
   });
 }
-async function resolveHost(input) {
+export async function resolveHost(input) {
   let text = String(input ?? "").trim();
   if (!text) throw new Error("目标不能为空");
   if (text.includes("://")) {
@@ -74,7 +74,7 @@ async function resolveHost(input) {
   }
   return { hostname: text, addresses: [text], address: text };
 }
-function parseHttpUrl(input, base) {
+export function parseHttpUrl(input, base) {
   let url;
   try {
     const text = String(input ?? "").trim();
@@ -86,12 +86,12 @@ function parseHttpUrl(input, base) {
   if (!url.hostname || url.username || url.password) throw new Error("URL 主机或凭据格式错误");
   return url;
 }
-async function resolveHttpUrl(input, base) {
+export async function resolveHttpUrl(input, base) {
   const url = parseHttpUrl(input, base);
   const target = await resolveHost(url.hostname);
   return { url, target };
 }
-async function request(input, options = {}) {
+export async function request(input, options = {}) {
   const url = input instanceof URL ? input : parseHttpUrl(input);
   const timeout = clampInteger(options.timeout, 100, 3e4, LIMITS.requestTimeout);
   const maxBytes = clampInteger(options.maxBytes, 1024, 4 * 1024 * 1024, LIMITS.responseBytes);
@@ -154,7 +154,7 @@ async function request(input, options = {}) {
     throw wrapped;
   }
 }
-function buildParameterUrl(input, payload, parameter) {
+export function buildParameterUrl(input, payload, parameter) {
   const url = parseHttpUrl(input);
   const keys = [...new Set(url.searchParams.keys())];
   const key = parameter || keys[0];
@@ -164,19 +164,6 @@ function buildParameterUrl(input, payload, parameter) {
   url.searchParams.set(key, original + payload);
   return { url, parameter: key, original };
 }
-function evidence(body, length = 240) {
+export function evidence(body, length = 240) {
   return String(body || "").replace(/\s+/g, " ").trim().slice(0, length);
 }
-export {
-  LIMITS,
-  buildParameterUrl,
-  clampInteger,
-  errorText,
-  evidence,
-  mapLimit,
-  parseHttpUrl,
-  request,
-  resolveHost,
-  resolveHttpUrl,
-  withTimeout
-};

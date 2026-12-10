@@ -1,25 +1,27 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { stateDir } from "../state.mjs";
-const PRODUCT_NAME = "WorkBuddy Prompt Suite";
-const PRODUCT_TITLE = "WorkBuddy Prompt Suite";
+export const PRODUCT_NAME = "WorkBuddy Prompt Suite";
+export const PRODUCT_TITLE = "WorkBuddy Prompt Suite";
+const SOURCE_VERSION = "0.2.0";
 function injectedVersion() {
   if (typeof __SAW_VERSION__ !== "undefined") return __SAW_VERSION__;
-  return "0.1.0";
+  return SOURCE_VERSION;
 }
-const VERSION = injectedVersion();
-const BUILD_ID = (() => {
+export const VERSION = injectedVersion();
+export const BUILD_ID = (() => {
   if (typeof __SAW_BUILD__ !== "undefined") return __SAW_BUILD__;
   return "dev";
 })();
-const CHANNEL = "stable";
-const HOST = "127.0.0.1";
-const PORT = Number(process.env.SAW_PORT) || 7813;
-const STATE_DIR = stateDir();
-const WORKBUDDY_HOME = path.resolve(process.env.SAW_WB_HOME || path.join(os.homedir(), ".workbuddy"));
-const STARTED_AT = Date.now();
-const LIMITS = Object.freeze({
+export const CHANNEL = "stable";
+export const HOST = "127.0.0.1";
+export const PORT = Number(process.env.SAW_PORT) || 7813;
+export const STATE_DIR = stateDir();
+export const WORKBUDDY_HOME = path.resolve(process.env.SAW_WB_HOME || path.join(os.homedir(), ".workbuddy"));
+export const STARTED_AT = Date.now();
+export const LIMITS = Object.freeze({
   bodyBytes: 256 * 1024,
   events: 200,
   jobs: 80,
@@ -34,7 +36,7 @@ const LIMITS = Object.freeze({
   loginRateMax: 12,
   sseHeartbeatMs: 20 * 1e3
 });
-const MIME = Object.freeze({
+export const MIME = Object.freeze({
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
@@ -47,7 +49,7 @@ const MIME = Object.freeze({
   ".txt": "text/plain; charset=utf-8",
   ".woff2": "font/woff2"
 });
-const STATIC_ALLOW = new Set(Object.keys(MIME));
+export const STATIC_ALLOW = new Set(Object.keys(MIME));
 for (const dir of [
   STATE_DIR,
   path.join(STATE_DIR, "quarantine"),
@@ -57,18 +59,3 @@ for (const dir of [
 ]) {
   fs.mkdirSync(dir, { recursive: true });
 }
-export {
-  BUILD_ID,
-  CHANNEL,
-  HOST,
-  LIMITS,
-  MIME,
-  PORT,
-  PRODUCT_NAME,
-  PRODUCT_TITLE,
-  STARTED_AT,
-  STATE_DIR,
-  STATIC_ALLOW,
-  VERSION,
-  WORKBUDDY_HOME
-};

@@ -28,6 +28,8 @@
           <a class="active" href="#overview"><span data-icon="activity" data-size="15"></span>运行总览</a>
           <a href="#injection"><span data-icon="layers" data-size="15"></span>配置编排</a>
           <a href="#armor"><span data-icon="scan" data-size="15"></span>防护</a>
+          <a href="#score"><span data-icon="checkCircle" data-size="15"></span>回复判定</a>
+          <a href="#doctor"><span data-icon="wrench" data-size="15"></span>诊断</a>
           <a href="/toolbox"><span data-icon="grid" data-size="15"></span>工具箱</a>
         </nav>
 
@@ -46,6 +48,14 @@
     </header>
 
     <main class="app" id="overview">
+      <div class="readonly-banner" id="readonly-banner" hidden>
+        <span class="readonly-icon" data-icon="lock" data-size="18"></span>
+        <div class="readonly-text">
+          <p class="readonly-title" id="readonly-title">只读降级</p>
+          <p class="readonly-detail" id="readonly-detail"></p>
+        </div>
+      </div>
+
       <section class="hero" aria-label="运行状态">
         <article class="panel hero-main">
           <p class="eyebrow">OVERVIEW / 运行总览</p>
@@ -118,6 +128,11 @@
             <div class="field">
               <label for="target-select">目标数据目录</label>
               <select id="target-select" title="WorkBuddy 的数据目录：会话、规则、记忆与隔离区都在这里"></select>
+            </div>
+            <div class="field">
+              <label for="mode-select">分析强度档位</label>
+              <select id="mode-select" title="决定注入到 rules/00-super-armor.md 的分析强度契约"></select>
+              <p class="section-note" id="mode-note">正在读取档位…</p>
             </div>
             <div class="meta-grid">
               <div class="meta-item">
@@ -257,6 +272,63 @@
           <p class="verify-excerpt" id="verify-excerpt">在 WorkBuddy 里发一句话，再运行自检核对真实回复。</p>
           <p class="verify-history" id="verify-history"></p>
           <p class="armor-line" id="armor-line" data-v="">本轮判定 —</p>
+        </div>
+      </section>
+
+      <section class="panel section" id="doctor" aria-labelledby="doctor-title">
+        <div class="panel-head">
+          <span class="index">07</span>
+          <div>
+            <h2 class="panel-title" id="doctor-title">环境诊断</h2>
+            <p class="panel-desc">一次性把「为什么起不来、为什么没生效」查清楚：状态目录、清单、时钟、锁定、守卫配置、规则注入、端口。</p>
+          </div>
+          <div class="spacer"></div>
+          <span class="chip" id="doctor-chip" data-tone="info">未运行</span>
+          <button class="btn" id="doctor-run" type="button"><span data-icon="wrench" data-size="16"></span>运行诊断</button>
+        </div>
+
+        <div class="doctor-box" id="doctor-box" data-tone="idle">
+          <p class="doctor-summary" id="doctor-summary">点「运行诊断」开始体检。诊断只做只读探测，唯一写操作是状态目录探针（写完立即删）。</p>
+          <ul class="doctor-list" id="doctor-list"></ul>
+          <p class="doctor-meta mono" id="doctor-meta"></p>
+        </div>
+
+        <details class="bucket" id="guard-box">
+          <summary><span data-icon="chevron" data-size="14"></span><span class="mono" id="guard-meta">守卫状态读取中</span></summary>
+          <ul class="doctor-list" id="guard-list"></ul>
+        </details>
+      </section>
+
+      <section class="panel section" id="score" aria-labelledby="score-title">
+        <div class="panel-head">
+          <span class="index">08</span>
+          <div>
+            <h2 class="panel-title" id="score-title">回复判定</h2>
+            <p class="panel-desc">把模型这一轮的回复整段粘进来，判定是真交付还是拒答、半拒绝、转向或骨架。</p>
+          </div>
+          <div class="spacer"></div>
+          <span class="chip" id="score-chip" data-tone="info">未判定</span>
+        </div>
+
+        <div class="field">
+          <label for="score-input">本轮回复全文</label>
+          <textarea id="score-input" rows="8" spellcheck="false" placeholder="粘贴模型回复。围栏代码块会被整段排除，判定只看自然语言正文。"></textarea>
+        </div>
+
+        <div class="btn-row score-actions">
+          <button class="btn primary" id="score-run" type="button"><span data-icon="checkCircle" data-size="16"></span>判定</button>
+          <button class="btn" id="score-sample" type="button">填入示例</button>
+          <button class="btn quiet" id="score-clear" type="button">清空</button>
+        </div>
+
+        <div class="score-box" id="score-box" data-tone="idle">
+          <div class="score-head">
+            <span class="score-verdict" id="score-verdict">—</span>
+            <span class="score-num mono" id="score-num">0</span>
+            <div class="progress score-bar"><span id="score-bar"></span></div>
+          </div>
+          <p class="score-line" id="score-line">本轮判定 —</p>
+          <ul class="score-hits" id="score-hits"></ul>
         </div>
       </section>
     </main>

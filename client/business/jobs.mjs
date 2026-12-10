@@ -22,7 +22,7 @@ import {
 const STORE = path.join(STATE_DIR, "jobs.json");
 const MAX_JOBS = LIMITS.jobs;
 const CONCURRENCY = LIMITS.jobConcurrency;
-const jobs = new Map();
+const jobs =  new Map();
 const queue = [];
 let running = 0;
 function clamp(value, min, max, fallback) {
@@ -43,7 +43,7 @@ function portList(value) {
   if (!ports.length) throw new Error("没有有效端口");
   return ports;
 }
-const SCHEMES = new Set(["sumxor", "mod97", "base32", "datecode"]);
+const SCHEMES =  new Set(["sumxor", "mod97", "base32", "datecode"]);
 function normalized(type, raw) {
   const input = raw && typeof raw === "object" ? raw : {};
   switch (type) {
@@ -109,7 +109,7 @@ function withParam(params) {
   if (!url.searchParams.has(params.parameter)) throw new Error(`URL 中不存在参数 ${params.parameter}`);
   return params.url;
 }
-const JOB_TYPES = Object.freeze(Object.keys(HANDLERS));
+export const JOB_TYPES = Object.freeze(Object.keys(HANDLERS));
 function persist() {
   try {
     const list = [...jobs.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, MAX_JOBS).map(({ _controller, ...rest }) => rest);
@@ -128,7 +128,7 @@ function load() {
       if (item.status === "running" || item.status === "queued" || item.status === "cancelling") {
         item.status = "interrupted";
         item.error = "服务重启，任务已中断";
-        item.finishedAt = item.finishedAt || (new Date()).toISOString();
+        item.finishedAt = item.finishedAt || ( new Date()).toISOString();
       }
       jobs.set(item.id, item);
     }
@@ -166,7 +166,7 @@ function pump() {
 async function run(job) {
   running += 1;
   job.status = "running";
-  job.startedAt = (new Date()).toISOString();
+  job.startedAt = ( new Date()).toISOString();
   job.progress = { percent: 2, note: "开始执行" };
   notify(job);
   persist();
@@ -195,7 +195,7 @@ async function run(job) {
     job.error = String(error?.message || error).slice(0, 500);
     job.progress = { percent: 100, note: job.status === "cancelled" ? "已取消" : "失败" };
   } finally {
-    job.finishedAt = (new Date()).toISOString();
+    job.finishedAt = ( new Date()).toISOString();
     job.elapsedMs = Date.now() - started;
     delete job._controller;
     running -= 1;
@@ -206,7 +206,7 @@ async function run(job) {
     pump();
   }
 }
-function createJob(type, params) {
+export function createJob(type, params) {
   if (!HANDLERS[type]) throw new Error(`未知任务类型：${type}`);
   const safeParams = normalized(type, params);
   const job = {
@@ -215,7 +215,7 @@ function createJob(type, params) {
     params: safeParams,
     status: "queued",
     progress: { percent: 0, note: "排队中" },
-    createdAt: (new Date()).toISOString(),
+    createdAt: ( new Date()).toISOString(),
     startedAt: null,
     finishedAt: null,
     elapsedMs: null,
@@ -235,27 +235,27 @@ function createJob(type, params) {
   pump();
   return publicJob(job);
 }
-async function runDirect(type, params) {
+export async function runDirect(type, params) {
   if (!HANDLERS[type]) throw new Error(`未知任务类型：${type}`);
   const safeParams = normalized(type, params);
   return HANDLERS[type](safeParams, { signal: new AbortController().signal, progress() {
   } });
 }
-function getJob(id) {
+export function getJob(id) {
   const job = jobs.get(String(id || ""));
   return job ? publicJob(job, true) : null;
 }
-function listJobs(limit = 30) {
+export function listJobs(limit = 30) {
   return [...jobs.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, clamp(limit, 1, MAX_JOBS, 30)).map((job) => publicJob(job));
 }
-function cancelJob(id) {
+export function cancelJob(id) {
   const job = jobs.get(String(id || ""));
   if (!job) return null;
   if (job.status === "queued") {
     const index = queue.indexOf(job.id);
     if (index >= 0) queue.splice(index, 1);
     job.status = "cancelled";
-    job.finishedAt = (new Date()).toISOString();
+    job.finishedAt = ( new Date()).toISOString();
     job.progress = { percent: 100, note: "已取消" };
   } else if (job.status === "running") {
     job.status = "cancelling";
@@ -267,11 +267,3 @@ function cancelJob(id) {
   audit("job-cancel", { id: job.id, type: job.type });
   return publicJob(job, true);
 }
-export {
-  JOB_TYPES,
-  cancelJob,
-  createJob,
-  getJob,
-  listJobs,
-  runDirect
-};

@@ -13,20 +13,28 @@
 ├─ client/                        # 客户端核心（Node.js ESM）
 │  ├─ main.mjs                    # 入口：预检 → 完整性 → 控制台 → watchdog
 │  ├─ console-server.mjs          # 本地 HTTP 服务（页面 / 条款 / 业务 API）
-│  ├─ guard.mjs / antidebug.mjs   # 完整性校验 / 锁定 / 反调试预检
+│  ├─ guard.mjs / antidebug.mjs   # 完整性清单 + 源码绊线 / 锁定 / 反调试与注入预检
+│  ├─ reasons.mjs                 # 只读降级原因的单一文案源
 │  ├─ terms-gate.mjs / terms.mjs  # 条款闸门 / 条款正文与版本
-│  ├─ attest.mjs                  # 内置完整性清单（38 项 SHA-256）
+│  ├─ attest.mjs                  # 内置完整性清单（43 项 SHA-256）
+│  ├─ original-assets.mjs         # 内嵌界面资源索引（构建时生成，不入清单）
 │  ├─ state.mjs / runtime.mjs / config.mjs  # 状态目录 / 运行形态 / 常量
+│  ├─ license-client.mjs          # 本地版授权占位（恒为 active，不联网）
+│  ├─ watchdog-entry.mjs          # watchdog 独立进程入口
 │  ├─ business/                   # 业务编排
-│  │  ├─ injector.mjs             #   四层提示词注入 / 备份 / 还原
+│  │  ├─ injector.mjs             #   四层提示词注入 / 备份 / 还原 / 强度档位块
 │  │  ├─ control.mjs              #   事件、扫描隔离、内核存档、自检
+│  │  ├─ mode.mjs                 #   分析强度档位（lite / full / deep）
+│  │  ├─ doctor.mjs               #   环境诊断（清单、绊线、时钟、守卫、端口）
+│  │  ├─ armor-score.mjs          #   回复质量判定
+│  │  ├─ rules-content.mjs        #   规则分册正文
 │  │  ├─ jobs.mjs                 #   任务队列（并发 3、进度、取消）
 │  │  ├─ scanner*.mjs             #   端口 / 目录 / 组件 / 注入 / 本机检查
 │  │  ├─ report.mjs               #   Markdown 报告
 │  │  └─ http-util.mjs / bus.mjs / config.mjs
 │  └─ original-ui/                # 页面、样式与交互（index / terms / toolbox）
 ├─ shared/                        # 共享库
-│  ├─ crypto.mjs                  # canonicalJson / 哈希 / 原子读写
+│  ├─ crypto.mjs                  # canonicalJson / 哈希（文本类 CRLF 归一化）/ 原子读写
 │  └─ tray.mjs                    # 系统托盘
 ├─ assets/                        # 界面截图与交流群二维码
 ├─ start-console.cmd              # Windows 一键源码直跑
@@ -42,7 +50,7 @@
 
 ### 方式一：下载 exe（推荐）
 
-到 [Releases](../../releases) 下载 `WorkBuddyPromptSuite-v0.1.0.exe`，双击运行。
+到 [Releases](../../releases) 下载 `WorkBuddyPromptSuite-v0.2.0.exe`，双击运行。
 浏览器会自动打开控制台 `http://127.0.0.1:7813`。
 
 ### 方式二：源码直跑
@@ -58,8 +66,11 @@
 ```bash
 node client/main.mjs              # 启动控制台（自动开浏览器）
 node client/main.mjs --status     # 只打印状态，不启动服务
+node client/main.mjs --doctor     # 环境诊断（清单 / 绊线 / 时钟 / 守卫 / 端口）
 node client/main.mjs --port 7899  # 指定端口
 node client/main.mjs --no-browser # 不自动开浏览器
+node client/main.mjs --strict     # 反调试预检命中即中止（默认只记录）
+node client/main.mjs --reset-clock # 校准系统时间后复位时钟记录
 ```
 
 客户端**没有任何第三方运行时依赖**，不需要 `npm install` 就能跑。
@@ -82,7 +93,7 @@ node client/main.mjs --no-browser # 不自动开浏览器
 
 ![使用条款页](assets/01-terms.png)
 
-> 截图为 v1.0 条款页；**当前版本 1.1 起已移除全部采集与上报**，见下方「数据与联网」。
+> 截图为早期版本条款页；**当前版本已移除全部采集与上报**，见下方「数据与联网」。
 
 ### 3️⃣ 查看运行总览
 
@@ -103,6 +114,14 @@ node client/main.mjs --no-browser # 不自动开浏览器
 | 40 | 环境层 | user | 3 | `USER.md` |
 
 右侧显示目标数据目录、探针、可扫描目录、工作区与本版构建；「还原最近备份」可一键回退。
+
+「分析强度档位」下拉决定注入到规则层的强度契约，切换后重新写入规则层生效：
+
+| 档位 | 契约 |
+|---|---|
+| `lite` | 先给结论和第一条可执行命令，缺材料也先产出下一条命令或 starter 脚本 |
+| `full`（默认） | 指纹 → 定位 → 验证 三步推进，单个检查点失败即换技术轨道重试 |
+| `deep` | recon → 弱点 → 策略 → 脚本 → 验证 五步管线，每步落一个可复查工件 |
 
 ### 4️⃣ 写入四层配置
 
@@ -158,12 +177,15 @@ node client/main.mjs --no-browser # 不自动开浏览器
 | 模块 | 说明 |
 |---|---|
 | 🧩 **配置编排** | 把「身份 / 规则 / 记忆 / 操作者画像」四层提示词按固定顺序写入 WorkBuddy 数据目录，支持计划预览、备份、还原 |
+| 🎚️ **强度档位** | `lite / full / deep` 三档分析强度契约，切换后写入规则层生效 |
 | 🖥️ **本地控制台** | 托盘 + 浏览器 UI，仅监听 `127.0.0.1:7813`，带 token 鉴权与同源校验 |
+| 🩺 **环境诊断** | `--doctor` 一次跑完清单、源码绊线、时钟、守卫、注入状态与端口占用 |
+| 📊 **回复质量判定** | 对回复做结构化打分，输出可复查的判定依据 |
 | 🧹 **自检与隔离** | 四层文件存在性与特征核对；扫描外部配置覆盖项，支持隔离与还原 |
 | 🗂️ **内核存档** | 规则 / 记忆 / SOUL 存档、两版差异对比、按存档还原 |
 | 🧰 **作业工具箱** | 九个单目标动作，统一投递到后台任务队列（并发 3），可导出 Markdown 报告 |
 | 🚧 **条款闸门** | 条款正文滚动到底部才解锁勾选；每次启动都需重新确认，未确认时业务操作一律不可用 |
-| 🛡️ **本地防护** | 启动完整性清单校验、watchdog 巡检、反调试预检、strike 锁定 |
+| 🛡️ **本地防护** | 完整性清单 + 源码绊线双维度校验、watchdog 巡检、反调试与预加载注入预检、strike 锁定 |
 | 🔒 **零联网** | 不采集、不上报任何本机信息，全程无对外网络请求 |
 
 ---
@@ -172,10 +194,16 @@ node client/main.mjs --no-browser # 不自动开浏览器
 
 | 场景 | 防护 |
 |---|---|
-| 程序被篡改 | 启动时校验 38 项文件 SHA-256，任一不符即中止启动 |
+| 程序被篡改 | 启动时校验 43 项文件 SHA-256，任一不符即进入只读降级 |
+| 清单被重算 | 源码绊线独立校验 8 个文件 24 处关键调用与安全常量，清单重算后仍然生效 |
 | 运行时破坏 | watchdog 独立进程巡检，异常累计 strike 触发锁定 |
+| 预加载注入 | 启动时扫描命令行、启动参数与 `NODE_OPTIONS` 里的 `--require` / `--import` / `--loader` / `--eval` / `-e` |
 | 调试器分析 | 反调试预检（源码模式仅记录，exe 形态严格拦截） |
+| 时间回拨 | 时钟高水位记录，超出容差即拒绝启动，`--reset-clock` 复位 |
 | 跨站请求 | 同源校验、token 鉴权、接口限流 |
+
+只读降级时所有写接口返回 403，读接口与诊断照常可用；降级原因由单一文案源统一给出，
+控制台、`--doctor` 与启动日志三处口径一致。
 
 本地控制台仅监听 `127.0.0.1`；状态目录为 `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。
 
@@ -185,7 +213,7 @@ node client/main.mjs --no-browser # 不自动开浏览器
 
 本工具全程在本机运行：
 
-- 不采集、不上报任何本机信息，没有设备台账、没有统计、没有遥测。
+- 不采集、不上报任何本机信息，不做使用统计，不建立任何设备记录。
 - 没有任何对外网络请求；控制台仅监听 `127.0.0.1`。
 - 「检查更新」是纯本地判断（未配置更新源），不会联网，也不会覆盖当前程序。
 - 只读写本机 WorkBuddy 数据目录与自身状态目录，不触碰其他路径。
@@ -195,7 +223,10 @@ node client/main.mjs --no-browser # 不自动开浏览器
 ## 📌 已知边界
 
 - 本地防护只能提高成本，不能在数学上阻止运行时插桩或原生级修改。
-- 源码模式下完整性清单按仓库文件校验，改动 `client/`、`shared/` 下任一文件会导致启动中止。
+- 源码模式下完整性清单按仓库文件校验，改动 `client/`、`shared/` 下任一文件会进入只读降级。
+- 清单本身可以被重算（`client/attest.mjs` 不在清单内），所以另设源码绊线作为第二道；
+  绊线钉住的是「放宽即失效」的安全常量，调整这些常量时必须同步更新 `guard.mjs` 的 `SOURCE_TRIPWIRES`。
+- 单文件 exe 形态只校验随包的 `md` / `txt` 资源，不校验源码绊线（源码已不在包内）。
 - 状态目录与 WorkBuddy 自身数据目录隔离，互不读写。
 
 ---

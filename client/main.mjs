@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, execFile } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { PRODUCT, APP_DIR_NAME } from "./config.mjs";
+import { PRODUCT, APP_DIR_NAME, CLOCK_TOLERANCE_SEC } from "./config.mjs";
 import {
   files,
   ensureStateDir,
@@ -13,12 +13,14 @@ import { status as localStatus } from "./license-client.mjs";
 import * as guard from "./guard.mjs";
 import { createConsoleServer } from "./console-server.mjs";
 import { antidebug } from "./antidebug.mjs";
+import { READ_ONLY_NOTE, classifyIntegrity, describeReason } from "./reasons.mjs";
 import { IS_SEA } from "./runtime.mjs";
 import { BUILTIN_MANIFEST } from "./attest.mjs";
 import { startTray } from "../shared/tray.mjs";
 import { sessionConsentedNow } from "./terms-gate.mjs";
+import { runDoctor } from "./business/doctor.mjs";
 function logLine(msg) {
-  const line = `[${(new Date()).toISOString()}] ${msg}`;
+  const line = `[${( new Date()).toISOString()}] ${msg}`;
   try {
     ensureStateDir();
     fs.appendFileSync(files.launchLog(), `${line}
@@ -56,7 +58,7 @@ function openBrowser(url) {
     logLine(`自动打开浏览器失败，请手动打开控制台链接：${err.message}`);
   }
 }
-async function bootstrap(opts = {}) {
+export async function bootstrap(opts = {}) {
   ensureStateDir();
   logLine(`启动 product=${PRODUCT} home=${stateDir()}`);
   const strict = opts.strictAntidebug ?? IS_SEA;
@@ -65,15 +67,48 @@ async function bootstrap(opts = {}) {
     if (strict) return die("检测到调试环境", ad.detail);
     logLine(`反调试命中但非严格模式，继续：${ad.detail}`);
   }
+  let readOnly = null;
   const locked = guard.isLocked();
   if (locked) {
-    return die("程序处于锁定状态", `${locked.reason || "未知"}（${new Date(locked.at * 1e3).toISOString()}）`);
+    const heal = guard.selfHeal(BUILTIN_MANIFEST);
+    if (heal.healed) {
+      logLine(`误锁自愈：旧版锁定已自动解开（原因为「${heal.lockReason || "未知"}」）`);
+      appendAudit({
+        action: "guard.selfheal",
+        result: "ok",
+        detail: `from=${heal.from || "none"} to=${heal.to} reason=${heal.lockReason}`
+      });
+    } else {
+      return die("程序处于锁定状态", `${locked.reason || "未知"}（${new Date(locked.at * 1e3).toISOString()}）`);
+    }
   }
-  const manifestCheck = guard.verifyManifest(BUILTIN_MANIFEST);
-  if (!manifestCheck.ok) {
-    return die("程序文件完整性校验失败", manifestCheck.problems.slice(0, 3).map((p) => `${p.name}:${p.kind}`).join(", "));
+  const clock = guard.clockGuard({ reset: Boolean(opts.resetClock) });
+  if (!clock.ok) {
+    const r = describeReason(clock.reason, {
+      lastIso: new Date(clock.last * 1e3).toISOString(),
+      nowIso: new Date(clock.now * 1e3).toISOString(),
+      skew: clock.skew,
+      toleranceSec: CLOCK_TOLERANCE_SEC
+    });
+    readOnly = { reason: r.title, detail: `${r.detail} ${r.fix} ${READ_ONLY_NOTE}`.trim() };
+    logLine(`进入只读降级：${r.title} — ${r.detail}`);
+    appendAudit({ action: "launch.readonly", result: "degraded", detail: `${clock.reason} ${r.detail}` });
+  } else if (clock.reset) {
+    logLine("时钟记录已按 --reset-clock 复位");
   }
-  const consoleSrv = createConsoleServer({ port: opts.port || void 0 });
+  const manifestCheck = guard.verifyManifest(BUILTIN_MANIFEST, { force: true });
+  const tripwireCheck = guard.verifyTripwires({ force: true });
+  if (!manifestCheck.ok || !tripwireCheck.ok) {
+    const codes = classifyIntegrity(manifestCheck.problems, tripwireCheck.problems);
+    for (const { code, ctx } of codes) {
+      const r = describeReason(code, ctx);
+      const full = `${r.detail} ${r.fix} ${READ_ONLY_NOTE}`.trim();
+      readOnly = readOnly ? { reason: `${readOnly.reason}；${r.title}`, detail: `${readOnly.detail} ${full}` } : { reason: r.title, detail: full };
+      logLine(`进入只读降级：${r.title} — ${r.detail}`);
+      appendAudit({ action: "launch.readonly", result: "degraded", detail: `${code} ${r.detail}` });
+    }
+  }
+  const consoleSrv = createConsoleServer({ port: opts.port || void 0, readOnly });
   let url;
   try {
     url = await consoleSrv.listen();
@@ -97,15 +132,19 @@ async function bootstrap(opts = {}) {
   }
   logLine(`控制台 ${url}`);
   if (opts.openBrowser !== false) openBrowser(home);
-  const wdArgs = IS_SEA ? ["--watchdog", "--parent", String(process.pid)] : [path.join(process.cwd(), "client", "watchdog-entry.mjs"), "--parent", String(process.pid)];
-  const wd = spawn(process.execPath, wdArgs, {
-    detached: true,
-    stdio: "ignore",
-    windowsHide: true,
-    cwd: IS_SEA ? path.dirname(process.execPath) : process.cwd()
-  });
-  wd.unref();
-  logLine(`watchdog 已启动 pid=${wd.pid} mode=${IS_SEA ? "sea" : "source"}`);
+  if (!readOnly) {
+    const wdArgs = IS_SEA ? ["--watchdog", "--parent", String(process.pid)] : [path.join(process.cwd(), "client", "watchdog-entry.mjs"), "--parent", String(process.pid)];
+    const wd = spawn(process.execPath, wdArgs, {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+      cwd: IS_SEA ? path.dirname(process.execPath) : process.cwd()
+    });
+    wd.unref();
+    logLine(`watchdog 已启动 pid=${wd.pid} mode=${IS_SEA ? "sea" : "source"}`);
+  } else {
+    logLine("只读降级：守卫巡检未启动");
+  }
   if (IS_SEA && opts.openBrowser !== false) {
     startTray({
       exePath: process.execPath,
@@ -143,6 +182,7 @@ async function bootstrap(opts = {}) {
     consoleUrl,
     consoleHome: home,
     token: consoleSrv.token,
+    readOnly,
     shutdown
   };
 }
@@ -179,16 +219,28 @@ if (isEntry) {
         strikes: g.strikes,
         strikeLimit: g.strikeLimit,
         punish: g.punish,
+        quietMs: g.quietMs,
+        configSource: g.configSource,
+        fingerprint: g.fingerprint,
         last: g.last
       }
     }, null, 2));
     process.exit(0);
+  } else if (argv.includes("--doctor")) {
+    runDoctor().then((report) => {
+      console.log(JSON.stringify(report, null, 2));
+      process.exit(report.ok ? 0 : 2);
+    }).catch((err) => {
+      console.error(`诊断失败：${err?.message || err}`);
+      process.exit(3);
+    });
   } else {
     const bootstrapOptions = {};
     const portIndex = argv.indexOf("--port");
     if (portIndex >= 0) bootstrapOptions.port = Number(argv[portIndex + 1]);
     if (argv.includes("--no-browser")) bootstrapOptions.openBrowser = false;
     if (argv.includes("--strict")) bootstrapOptions.strictAntidebug = true;
+    if (argv.includes("--reset-clock")) bootstrapOptions.resetClock = true;
     bootstrap(bootstrapOptions).then((r) => {
       if (!r.ok) {
         console.error(`
@@ -197,15 +249,18 @@ if (isEntry) {
         console.error("\n处置：");
         console.error("  - 锁定问题：确认没有杀毒软件隔离过文件");
         console.error("  - 完整性：重新安装本程序");
+        console.error("  - 时间：把系统时间校准后加 --reset-clock 重启一次");
         process.exit(1);
       }
       console.log(`
 Web 控制台已就绪 ${r.url}`);
       console.log(`浏览器链接: ${r.consoleUrl}`);
       console.log("浏览器未自动打开时，复制上面的完整链接。");
+      if (r.readOnly) {
+        console.log(`
+⚠ 只读降级：${r.readOnly.reason}`);
+        console.log(`  ${r.readOnly.detail}`);
+      }
     });
   }
 }
-export {
-  bootstrap
-};

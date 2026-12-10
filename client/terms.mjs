@@ -1,6 +1,6 @@
-const TERMS_VERSION = "1.1";
-const TERMS_DATE = "2026-12-10";
-const TERMS_TEXT = `# 使用条款
+export const TERMS_VERSION = "1.1";
+export const TERMS_DATE = "2026-12-10";
+export const TERMS_TEXT = `# 使用条款
 
 本软件（WorkBuddy Prompt Suite，以下简称“本工具”）是一个面向操作者本人环境的本地提示词配置工具，用于把身份、规则、记忆、环境四层提示词写入本机 WorkBuddy 数据目录，并提供自检、隔离与一套本机作业工具。
 
@@ -12,9 +12,9 @@ const TERMS_TEXT = `# 使用条款
 
 ## 数据说明
 
-1. 本工具不采集、不上传任何本机信息：没有设备台账，没有统计，没有任何对外网络请求。
-2. 所有读写都落在本机：状态目录为 %LOCALAPPDATA%\\WorkBuddy-Prompt-Suite，注入目标为本机 WorkBuddy 数据目录。
-3. 唯一的对外访问是作业工具箱里由你本人主动发起的单目标探测，目标与参数完全由你指定。
+1. 本工具不采集、不上报任何本机信息，全程无对外网络请求。
+2. 全部状态（注入记录、备份、审计日志、守卫计分、时钟记录）只写入本机状态目录，可随时删除。
+3. 扫描台与回复判定均在本机进程内完成，判定内容不外发。
 
 ## 责任限制
 
@@ -23,8 +23,3 @@ const TERMS_TEXT = `# 使用条款
 
 继续使用即表示您已阅读、理解并同意上述全部内容。
 `;
-export {
-  TERMS_DATE,
-  TERMS_TEXT,
-  TERMS_VERSION
-};

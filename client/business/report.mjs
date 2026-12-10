@@ -1,6 +1,6 @@
 import { VERSION } from "./config.mjs";
 const SEVERITY_RANK = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
-const SENSITIVE_PORTS = new Set([2375, 3306, 3389, 5432, 6379, 7001, 8080, 8848, 9200, 11211, 27017]);
+const SENSITIVE_PORTS =  new Set([2375, 3306, 3389, 5432, 6379, 7001, 8080, 8848, 9200, 11211, 27017]);
 const SENSITIVE_PATHS = /(?:^|\/)(?:\.env|\.git|backup|db\.sql|dump\.sql|actuator|heapdump|nacos|druid|server-status|console|manager\/html|jmx-console)(?:\/|$)/i;
 function finding(severity, type, target, evidence, extra = {}) {
   return { severity, type, target, evidence: String(evidence || "").slice(0, 400), ...extra };
@@ -44,7 +44,7 @@ function fromResults(type, results) {
   }
   return out;
 }
-function findingsOf(job) {
+export function findingsOf(job) {
   const data = job?.result;
   if (!data) return [];
   if (job.type === "oneclick" && data.tasks) {
@@ -65,7 +65,7 @@ function findingsOf(job) {
   if (job.type === "keygen") return [];
   return fromResults(job.type, data.results || data);
 }
-function summarize(job) {
+export function summarize(job) {
   const findings = findingsOf(job);
   const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
   for (const item of findings) counts[item.severity] = (counts[item.severity] || 0) + 1;
@@ -74,7 +74,7 @@ function summarize(job) {
 function cell(value) {
   return String(value ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ").slice(0, 300);
 }
-function toMarkdown(job) {
+export function toMarkdown(job) {
   const findings = findingsOf(job);
   const summary = summarize(job);
   const lines = [];
@@ -123,8 +123,3 @@ function toMarkdown(job) {
   lines.push("> 报告由 WorkBuddy Prompt Suite 本地生成，仅反映本次请求时刻的探测结果。");
   return lines.join("\n");
 }
-export {
-  findingsOf,
-  summarize,
-  toMarkdown
-};

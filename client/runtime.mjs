@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 function selfDir() {
   if (typeof __dirname !== "undefined" && __dirname) return __dirname;
@@ -9,7 +10,7 @@ function selfDir() {
   }
   return process.cwd();
 }
-const IS_SEA = (() => {
+export const IS_SEA = (() => {
   if (globalThis.__SAW_SEA__ === true) return true;
   try {
     if (typeof require === "function") {
@@ -25,19 +26,25 @@ const IS_SEA = (() => {
     return false;
   }
 })();
-function runtimeDir() {
+export function runtimeDir() {
   return IS_SEA ? path.dirname(process.execPath) : selfDir();
 }
-function manifestRoot() {
-  return IS_SEA ? path.dirname(process.execPath) : path.resolve(selfDir(), "..");
+export function manifestRoot() {
+  if (IS_SEA) return path.dirname(process.execPath);
+  const start = selfDir();
+  let dir = start;
+  for (let i = 0; i < 6; i += 1) {
+    try {
+      if (fs.existsSync(path.join(dir, "package.json"))) return dir;
+    } catch {
+    }
+    const up = path.dirname(dir);
+    if (!up || up === dir) break;
+    dir = up;
+  }
+  return path.resolve(start, "..");
 }
-function buildVersion() {
+export function buildVersion() {
   if (typeof __SAW_VERSION__ !== "undefined") return __SAW_VERSION__;
   return null;
 }
-export {
-  IS_SEA,
-  buildVersion,
-  manifestRoot,
-  runtimeDir
-};

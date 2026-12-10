@@ -60,7 +60,7 @@ $timer.Start()
 $ni.Dispose()
 `;
 let current = null;
-function startTray(options = {}) {
+export function startTray(options = {}) {
   if (process.platform !== "win32") return null;
   if (process.env.SAW_DISABLE_TRAY === "1") return null;
   const { exePath, baseUrl, url, token, title, openLabel } = options;
@@ -103,10 +103,6 @@ function startTray(options = {}) {
     return null;
   }
 }
-function trayPid() {
+export function trayPid() {
   return current?.pid || null;
 }
-export {
-  startTray,
-  trayPid
-};

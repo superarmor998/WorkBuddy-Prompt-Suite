@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-function canonicalJson(value) {
+export function canonicalJson(value) {
   if (value === null || value === void 0) return "null";
   const t = typeof value;
   if (t === "number") return Number.isFinite(value) ? JSON.stringify(value) : "null";
@@ -13,30 +13,41 @@ function canonicalJson(value) {
   const keys = Object.keys(value).filter((k) => value[k] !== void 0).sort();
   return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`).join(",")}}`;
 }
-function sha256Hex(buf) {
+export function sha256Hex(buf) {
   return crypto.createHash("sha256").update(buf).digest("hex");
 }
-function nowSec() {
+const TEXT_EXT =  new Set([
+  ".mjs",
+  ".js",
+  ".cjs",
+  ".json",
+  ".css",
+  ".html",
+  ".md",
+  ".txt",
+  ".yml",
+  ".yaml",
+  ".svg"
+]);
+export function sha256File(file) {
+  const buf = fs.readFileSync(file);
+  if (!TEXT_EXT.has(path.extname(file).toLowerCase())) return sha256Hex(buf);
+  return sha256Hex(Buffer.from(buf.toString("utf8").replace(/\r\n/g, "\n"), "utf8"));
+}
+export function nowSec() {
   return Math.floor(Date.now() / 1e3);
 }
-function writeJsonAtomic(file, value) {
+export function writeJsonAtomic(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(value, null, 2)}
 `, "utf8");
   fs.renameSync(tmp, file);
 }
-function readJsonSafe(file, fallback = null) {
+export function readJsonSafe(file, fallback = null) {
   try {
     return JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
   } catch {
     return fallback;
   }
 }
-export {
-  canonicalJson,
-  nowSec,
-  readJsonSafe,
-  sha256Hex,
-  writeJsonAtomic
-};

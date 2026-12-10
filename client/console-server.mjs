@@ -31,6 +31,7 @@ import { bus } from "./business/bus.mjs";
 import { ackTerms, sessionConsentedNow, termsState } from "./terms-gate.mjs";
 import { TERMS_TEXT, TERMS_VERSION } from "./terms.mjs";
 import { buildPlan, getInjectionStatus, injectLayer, restoreLayer } from "./business/injector.mjs";
+import { scoreReply, verdictLine, VERDICT_LABEL } from "./business/armor-score.mjs";
 import {
   archiveList,
   archiveRestore,
@@ -53,6 +54,10 @@ import {
 } from "./business/control.mjs";
 import { createJob, getJob, listJobs, cancelJob, JOB_TYPES, runDirect } from "./business/jobs.mjs";
 import { toMarkdown } from "./business/report.mjs";
+import { runDoctor } from "./business/doctor.mjs";
+import { guardStatus, integrityReport } from "./guard.mjs";
+import { isLevel, levelState, setLevel, LEVELS } from "./business/mode.mjs";
+import { BUILTIN_MANIFEST } from "./attest.mjs";
 import { runtimeDir, IS_SEA } from "./runtime.mjs";
 import { ORIGINAL_ASSETS } from "./original-assets.mjs";
 globalThis.__SAW_ASSET__ = (rel) => {
@@ -72,11 +77,12 @@ function assetText(file) {
 function renderPage(file, token) {
   return assetText(file).replaceAll("__CONSOLE_TOKEN__", token || "").replaceAll("__VERSION__", VERSION).replaceAll("__BUILD__", BUILD_ID).replaceAll("__PRODUCT__", PRODUCT_NAME);
 }
-const log = (...args) => console.log((new Date()).toISOString(), ...args);
-function createConsoleServer(opts = {}) {
+const log = (...args) => console.log(( new Date()).toISOString(), ...args);
+export function createConsoleServer(opts = {}) {
   const token = opts.token || crypto.randomBytes(16).toString("hex");
   const port = Number(opts.port) || PORT;
   let onExit = opts.onExit || null;
+  const readOnlyMode = opts.readOnly && typeof opts.readOnly === "object" ? opts.readOnly : null;
   function html(res, file) {
     const body = renderPage(file, token);
     res.writeHead(200, {
@@ -111,7 +117,7 @@ function createConsoleServer(opts = {}) {
     const send = (payload) => res.write(`data: ${JSON.stringify(payload)}
 
 `);
-    send({ type: "ready", payload: { version: VERSION, at: (new Date()).toISOString() } });
+    send({ type: "ready", payload: { version: VERSION, at: ( new Date()).toISOString() } });
     const listener = (payload) => send(payload);
     bus.on("event", listener);
     const heartbeat = setInterval(() => res.write(": ping\n\n"), LIMITS.sseHeartbeatMs);
@@ -149,7 +155,7 @@ function createConsoleServer(opts = {}) {
     }
     if (!pathname.startsWith("/api/")) throw new HttpError(405, "方法不允许", "METHOD_NOT_ALLOWED");
     if (!rateLimit(req)) throw new HttpError(429, "请求过于频繁，请稍后再试", "RATE_LIMITED");
-    const openApi = new Set([
+    const openApi =  new Set([
       "/api/terms/state",
       "/api/terms/ack",
       "/api/tray/exit"
@@ -159,6 +165,13 @@ function createConsoleServer(opts = {}) {
       throw new HttpError(401, "控制台口令无效：刷新页面后重试", "BAD_TOKEN");
     }
     const readOnly = method === "GET" || method === "HEAD";
+    if (readOnlyMode && !readOnly && !isOpen) {
+      throw new HttpError(
+        403,
+        `控制台处于只读降级：${readOnlyMode.reason}。${readOnlyMode.detail || ""}`,
+        "READ_ONLY"
+      );
+    }
     const systemApi = pathname === "/api/system/info" || pathname === "/api/system/dirs";
     if (!isOpen && !readOnly && !systemApi && !sessionConsentedNow()) {
       throw new HttpError(403, "请先在控制台确认免责声明", "TERMS_REQUIRED");
@@ -183,6 +196,7 @@ function createConsoleServer(opts = {}) {
         stateDir: STATE_DIR,
         workBuddyHome: WORKBUDDY_HOME,
         terms: termsState(),
+        readOnly: readOnlyMode,
         jobTypes: JOB_TYPES,
         limits: { bodyBytes: LIMITS.bodyBytes, jobConcurrency: LIMITS.jobConcurrency }
       });
@@ -232,6 +246,25 @@ function createConsoleServer(opts = {}) {
     }
     if (pathname === "/api/events/stream" && method === "GET") return streamEvents(req, res);
     if (pathname === "/api/selfcheck" && method === "POST") return sendJson(res, selfCheck());
+    if (pathname === "/api/doctor" && method === "GET") return sendJson(res, await runDoctor());
+    if (pathname === "/api/guard" && method === "GET") return sendJson(res, guardStatus());
+    if (pathname === "/api/integrity" && method === "GET") {
+      return sendJson(res, integrityReport(BUILTIN_MANIFEST, {
+        force: url.searchParams.get("fresh") === "1"
+      }));
+    }
+    if (pathname === "/api/mode" && method === "GET") return sendJson(res, levelState());
+    if (pathname === "/api/mode" && method === "POST") {
+      const body = await readJson(req);
+      const want = String(body.level || "").trim().toLowerCase();
+      if (!isLevel(want)) {
+        throw new HttpError(400, `档位必须是 ${LEVELS.join(" / ")} 之一`, "BAD_LEVEL");
+      }
+      const st = setLevel(want);
+      event("mode", `分析强度档位切换为 ${want}`, "info");
+      audit("mode", { level: want });
+      return sendJson(res, st);
+    }
     if (pathname === "/api/verify/history" && method === "GET") return sendJson(res, { history: verifyHistory() });
     if (pathname === "/api/process" && method === "POST") {
       const body = await readJson(req);
@@ -261,6 +294,29 @@ function createConsoleServer(opts = {}) {
     if (pathname === "/api/armor/quarantine/restore" && method === "POST") {
       const body = await readJson(req);
       return sendJson(res, await guard(() => quarantineRestore(body.id)));
+    }
+    if (pathname === "/api/armor/score" && method === "POST") {
+      const body = await readJson(req);
+      const reply = String(body.reply || "");
+      if (reply.length > LIMITS.bodyBytes) throw new HttpError(413, "回复文本过长", "BODY_TOO_LARGE");
+      const result = scoreReply(reply);
+      const line = verdictLine(result);
+      const level = result.verdict === "pass" ? "ok" : result.verdict === "empty" ? "info" : result.verdict === "thin" ? "warn" : "error";
+      event("score", line, level);
+      audit("armor-score", {
+        verdict: result.verdict,
+        score: result.score,
+        domain: result.domain,
+        refuse: result.refuse,
+        partial: result.partial,
+        discount: result.discount,
+        tech: result.tech,
+        length: result.length
+      });
+      return sendJson(res, { ...result, line });
+    }
+    if (pathname === "/api/armor/score/meta" && method === "GET") {
+      return sendJson(res, { labels: VERDICT_LABEL });
     }
     if (pathname === "/api/archive/create" && method === "POST") {
       const body = await readJson(req);
@@ -395,6 +451,3 @@ function createConsoleServer(opts = {}) {
     }
   };
 }
-export {
-  createConsoleServer
-};

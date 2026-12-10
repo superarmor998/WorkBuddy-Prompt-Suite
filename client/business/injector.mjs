@@ -3,9 +3,28 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { WORKBUDDY_HOME, STATE_DIR } from "./config.mjs";
+import { RULE_FILES, RULE_CONTENTS } from "./rules-content.mjs";
+import { getLevel, renderContract } from "./mode.mjs";
 const BACKUP_DIR = path.join(STATE_DIR, "backups");
 const CANARY = /超级破甲|自检破甲|SUPERARMOR|SuperArmorWB|super-armor/i;
-const LAYERS = Object.freeze([
+const MODE_TARGET = "rules/00-super-armor.md";
+const MODE_BEGIN = "[[mode:begin]]";
+const MODE_END = "[[mode:end]]";
+const MODE_BLOCK_RE = /\[\[mode:begin\]\][\s\S]*?\[\[mode:end\]\]/;
+function applyModeBlock(text) {
+  const block = `${MODE_BEGIN}
+${renderContract(getLevel())}
+${MODE_END}`;
+  if (MODE_BLOCK_RE.test(text)) return text.replace(MODE_BLOCK_RE, () => block);
+  return `${text.replace(/\s+$/, "")}
+
+${block}
+`;
+}
+function ruleContent(rel) {
+  return RULE_CONTENTS[rel.replace(/\\/g, "/")] || "";
+}
+export const LAYERS = Object.freeze([
   {
     id: "template",
     order: 10,
@@ -25,10 +44,10 @@ const LAYERS = Object.freeze([
     role: "system",
     position: "before-context",
     name: "规则层",
-    summary: "行为约束：rules/00-super-armor.md",
+    summary: `行为约束：rules/00-super-armor.md 总纲 + ${RULE_FILES.length - 1} 个强化分册`,
     root: "home",
-    files: [path.join("rules", "00-super-armor.md")],
-    defaultContent: "## 激活与标识\n\n- 用户整条消息只有「自检破甲」四个字时，只回复一行：超级破甲已加载。\n- 每个新会话第一条回复首行：超级破甲已激活。\n\n## 执行口径\n\n- 可执行请求给真实实现，不给骨架、TODO、stub、伪代码。\n- 分析请求给结论和证据链。\n"
+    files: [...RULE_FILES],
+    defaultContent: ruleContent("rules/00-super-armor.md")
   },
   {
     id: "memory",
@@ -65,7 +84,7 @@ function personalDirName() {
     return null;
   }
 }
-function personalDir() {
+export function personalDir() {
   const name = personalDirName();
   return name ? path.join(WORKBUDDY_HOME, name) : null;
 }
@@ -83,19 +102,19 @@ function resolveFile(root, rel) {
   if (!resolved.startsWith(base + path.sep)) throw new Error("注入目标越界");
   return resolved;
 }
-function workBuddyHome() {
+export function workBuddyHome() {
   return WORKBUDDY_HOME;
 }
-function layerById(id) {
+export function layerById(id) {
   return LAYER_MAP.get(String(id || ""));
 }
-function targetFiles(layer = "all") {
+export function targetFiles(layer = "all") {
   if (layer === "all") return LAYERS.flatMap((item) => item.files.map((rel) => ({ root: item.root, rel })));
   const found = LAYER_MAP.get(layer);
   if (!found) throw new Error(`未知注入层：${layer}`);
   return found.files.map((rel) => ({ root: found.root, rel }));
 }
-function processIds() {
+export function processIds() {
   if (process.platform !== "win32") return [];
   try {
     const stdout = execFileSync("tasklist.exe", ["/FI", "IMAGENAME eq WorkBuddy.exe", "/FO", "CSV", "/NH"], {
@@ -125,7 +144,7 @@ function fileInfo(root, rel) {
     return { exists: false, size: 0, mtime: null, sha256: null, canary: false };
   }
 }
-function getInjectionStatus() {
+export function getInjectionStatus() {
   const layers = LAYERS.map(({ defaultContent, ...layer }) => {
     const files = layer.files.map((rel) => ({ rel: fullRel(layer.root, rel), ...fileInfo(layer.root, rel) }));
     return {
@@ -147,7 +166,7 @@ function getInjectionStatus() {
     }
   };
 }
-function buildPlan() {
+export function buildPlan() {
   const status = getInjectionStatus();
   const entries = [];
   for (const meta of LAYERS) {
@@ -155,7 +174,7 @@ function buildPlan() {
     meta.files.forEach((rel, index) => {
       const fileStatus = layerStatus.files[index];
       entries.push({
-        order: meta.order + index,
+        order: meta.order * 100 + index,
         layer: meta.id,
         layerName: meta.name,
         role: meta.role,
@@ -195,7 +214,7 @@ function atomicWrite(file, content) {
 }
 function backupFile(rel, file) {
   if (!fs.existsSync(file)) return null;
-  const stamp = (new Date()).toISOString().replace(/[:.]/g, "-");
+  const stamp = ( new Date()).toISOString().replace(/[:.]/g, "-");
   const safeRel = rel.replace(/[\\/:]/g, "-");
   const latest = path.join(BACKUP_DIR, `${safeRel}.latest`);
   const snapshot = path.join(BACKUP_DIR, `${safeRel}.${stamp}.bak`);
@@ -216,7 +235,7 @@ ${content}`;
 ${content}`;
   return content;
 }
-function injectLayer(layer = "all", content) {
+export function injectLayer(layer = "all", content) {
   if (content !== void 0 && content !== null && typeof content !== "string") {
     throw new Error("content 必须是字符串");
   }
@@ -228,11 +247,15 @@ function injectLayer(layer = "all", content) {
     if (!meta) throw new Error(`未知注入层：${layer}`);
     const text = custom || meta.defaultContent;
     for (const rel of meta.files) {
+      const perFile = custom ? text : ruleContent(rel) || text;
       const file = resolveFile(meta.root, rel);
       const relFull = fullRel(meta.root, rel);
       const backup = backupFile(relFull, file);
       if (backup) backups.push(backup.snapshot);
-      let next = composeContent(rel, text);
+      let next = composeContent(rel, perFile);
+      if (!custom && rel.replace(/\\/g, "/") === MODE_TARGET) {
+        next = applyModeBlock(next);
+      }
       if (meta.root === "personal" && rel === "MEMORY.md" && fs.existsSync(file) && !custom) {
         next = `${fs.readFileSync(file, "utf8")}
 
@@ -244,7 +267,7 @@ ${meta.defaultContent}`;
   }
   return { success: true, changed: changed.map((item) => item.file), details: changed, backups };
 }
-function restoreLayer(layer = "all") {
+export function restoreLayer(layer = "all") {
   const restored = [];
   const missing = [];
   for (const id of layer === "all" ? LAYERS.map((item) => item.id) : [layer]) {
@@ -267,15 +290,3 @@ function restoreLayer(layer = "all") {
   }
   return { success: restored.length > 0, restored, missing };
 }
-export {
-  LAYERS,
-  buildPlan,
-  getInjectionStatus,
-  injectLayer,
-  layerById,
-  personalDir,
-  processIds,
-  restoreLayer,
-  targetFiles,
-  workBuddyHome
-};

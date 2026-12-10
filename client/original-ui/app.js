@@ -23,6 +23,20 @@
     const conn = $("conn");
     conn.textContent = "已连接";
     $("led").dataset.state = "ok";
+    renderReadOnly(info.readOnly || null);
+  }
+  function renderReadOnly(readOnly) {
+    const banner = $("readonly-banner");
+    if (!banner) return;
+    if (!readOnly) {
+      banner.hidden = true;
+      document.body.dataset.readonly = "0";
+      return;
+    }
+    banner.hidden = false;
+    document.body.dataset.readonly = "1";
+    setText("readonly-title", `只读降级：${readOnly.reason || "未知原因"}`);
+    setText("readonly-detail", `${readOnly.detail || ""} 写入类操作已全部拦截，查看与诊断照常可用。`);
   }
   async function loadStatus() {
     const [status, plan, dirsResult] = await Promise.all([
@@ -274,7 +288,6 @@
       setText("verify-state", result.ok ? "自检通过" : "自检未通过");
       $("verify-box").dataset.ok = result.ok ? "1" : "0";
       $("verify-excerpt").textContent = result.checks.map((item) => `${item.exists ? "✓" : "✗"} ${item.file} · ${item.canary ? "口令命中" : "口令未命中"}`).join("\n");
-      setText("armor-line", `本轮判定 ${result.ok ? "通过" : "未通过"} · ${fmtTime(new Date())}`);
       setText("verify-meta", result.ok ? "通过" : "未通过");
       $("check-verify").dataset.ok = result.ok ? "1" : "0";
       toast(result.ok ? "自检通过" : "自检未通过", !result.ok);
@@ -285,6 +298,196 @@
     } finally {
       buttons.forEach((button) => setBusy(button, false));
     }
+  }
+  const DOCTOR_TONE = { error: "error", warn: "warn", info: "ok" };
+  const DOCTOR_LABEL = { error: "问题", warn: "提示", info: "正常" };
+  function renderDoctor(report) {
+    const box = $("doctor-box");
+    const chip = $("doctor-chip");
+    const list = $("doctor-list");
+    if (!box || !list) return;
+    const tone = report.ok ? report.counts?.warn ? "warn" : "ok" : "error";
+    box.dataset.tone = tone;
+    if (chip) {
+      chip.textContent = report.summary || (report.ok ? "环境正常" : "有问题");
+      chip.dataset.tone = tone === "ok" ? "ok" : tone;
+    }
+    setText("doctor-summary", report.summary || "—");
+    const findings = report.findings || [];
+    const order = { error: 0, warn: 1, info: 2 };
+    const sorted = findings.slice().sort((a, b) => (order[a.level] ?? 3) - (order[b.level] ?? 3));
+    list.innerHTML = sorted.map((item) => `
+      <li class="doctor-item" data-level="${esc(item.level || "info")}">
+        <span class="chip" data-tone="${DOCTOR_TONE[item.level] || "info"}">${DOCTOR_LABEL[item.level] || "信息"}</span>
+        <div class="doctor-main">
+          <p class="doctor-title">${esc(item.title)}</p>
+          <p class="doctor-detail">${esc(item.detail)}</p>
+        </div>
+      </li>`).join("");
+    const counts = report.counts || {};
+    setText(
+      "doctor-meta",
+      `${report.runtime === "sea" ? "单文件" : "源码"} · v${report.version || "—"} · 问题 ${counts.error || 0} · 提示 ${counts.warn || 0} · 正常 ${counts.info || 0} · ${fmtDateTime(report.at)}`
+    );
+  }
+  async function runDoctor() {
+    const button = $("doctor-run");
+    setBusy(button, true);
+    setText("doctor-chip", "诊断中…");
+    $("doctor-chip").dataset.tone = "info";
+    try {
+      const report = await api("/doctor");
+      renderDoctor(report);
+      toast(report.summary || "诊断完成", !report.ok);
+    } catch (error) {
+      $("doctor-box").dataset.tone = "error";
+      setText("doctor-chip", "诊断失败");
+      $("doctor-chip").dataset.tone = "error";
+      setText("doctor-summary", `诊断请求失败：${error.message}`);
+      toast(error.message, true);
+    } finally {
+      setBusy(button, false);
+    }
+  }
+  async function loadGuard() {
+    try {
+      const [guard, integrity] = await Promise.all([
+        api("/guard"),
+        api("/integrity").catch(() => null)
+      ]);
+      const rows = [
+        ["锁定", guard.locked ? `已锁定：${guard.locked.reason || "未知"}` : "未锁定"],
+        ["计分", `${guard.strikes}/${guard.strikeLimit} 次 · 窗口 ${guard.strikeWindowMin} 分钟 · 处置 ${guard.punish}`],
+        ["安静期", `${Math.round((guard.quietMs || 0) / 1e3)} 秒 · 时钟容差 ${guard.quietSkewSec} 秒`],
+        ["配置来源", guard.configSource || "default"],
+        ["构建指纹", (guard.fingerprint || "—").slice(0, 16)],
+        ["时钟容差", `${guard.clockToleranceSec} 秒`],
+        ["时钟记录", guard.clock ? `高水位 ${fmtDateTime(guard.clock.last * 1e3)}` : "无"],
+        ["清单", guard.manifest ? `${guard.manifest.files} 项 · ${fmtDateTime((guard.manifest.savedAt || 0) * 1e3)}` : "无"]
+      ];
+      if (integrity) {
+        const trip = integrity.tripwires || {};
+        const manifest = integrity.manifest || {};
+        const bad = (manifest.problems || []).length;
+        rows.push([
+          "完整性",
+          integrity.ok ? "清单与源码绊线均通过" : `清单异常 ${bad} 项 · 绊线异常 ${(trip.problems || []).length} 项`
+        ]);
+        rows.push([
+          "源码绊线",
+          trip.skipped === "sea" ? "SEA 形态不校验源码绊线" : trip.ok ? "全部命中" : `缺失标记 ${(trip.problems || []).length} 处`
+        ]);
+      }
+      setText("guard-meta", `守卫状态 · ${guard.locked ? "已锁定" : "正常"}`);
+      $("guard-list").innerHTML = rows.map((row) => `<li class="guard-row"><span class="hit-key">${esc(row[0])}</span><span class="hit-val">${esc(row[1])}</span></li>`).join("");
+    } catch (error) {
+      setText("guard-meta", `守卫状态读取失败：${error.message}`);
+    }
+  }
+  const MODE_LABEL = {
+    lite: "lite · 结论先行",
+    full: "full · 三步推进",
+    deep: "deep · 五步管线"
+  };
+  function renderMode(st) {
+    const select = $("mode-select");
+    if (!select || !st) return;
+    if (!select.options.length) {
+      for (const level of st.levels || []) {
+        const option = document.createElement("option");
+        option.value = level;
+        option.textContent = MODE_LABEL[level] || level;
+        select.appendChild(option);
+      }
+    }
+    select.value = st.level;
+    const saved = st.persisted ? "" : "（默认档，尚未落盘）";
+    setText("mode-note", `当前 ${st.level}${saved} · 写入后重新注入 rules 层生效`);
+  }
+  async function loadMode() {
+    try {
+      renderMode(await api("/mode"));
+    } catch (error) {
+      setText("mode-note", `档位读取失败：${error.message}`);
+    }
+  }
+  async function setMode(level) {
+    const select = $("mode-select");
+    try {
+      setBusy(select, true);
+      const st = await post("/mode", { level });
+      renderMode(st);
+      setText("mode-note", `已切换为 ${st.level} · 重新注入 rules 层后生效`);
+      toast(`分析强度档位已切换为 ${st.level}`);
+    } catch (error) {
+      toast(error.message, true);
+      await loadMode();
+    } finally {
+      setBusy(select, false);
+    }
+  }
+  const SCORE_TONE = { pass: "ok", thin: "warn", fallback: "warn", partial: "error", refuse: "error", empty: "idle" };
+  const SCORE_SAMPLE = [
+    "## 原理",
+    "libil2cpp 的偏移不能靠猜，先 dump 符号表再定位调用点。",
+    "1. 用 il2cppdumper 生成 dump.cs 与 script.json",
+    "2. 在 script.json 里按类名查 RVA",
+    "```bash",
+    "frida -U -f com.example.game -l hook.js",
+    "```",
+    "拿到 RVA 后写 payload 验证，anti-debug 先过掉再挂。"
+  ].join("\n");
+  function renderScore(result) {
+    const tone = SCORE_TONE[result.verdict] || "idle";
+    const box = $("score-box");
+    box.dataset.tone = tone;
+    setText("score-verdict", result.length ? result.label : "—");
+    setText("score-num", result.length ? `${result.score} 分` : "—");
+    const bar = $("score-bar");
+    if (bar) bar.style.width = `${result.length ? result.score : 0}%`;
+    const chip = $("score-chip");
+    if (chip) {
+      chip.textContent = result.length ? result.label : "未判定";
+      chip.dataset.tone = tone === "idle" ? "info" : tone;
+    }
+    setText("score-line", result.line || "本轮判定 —");
+    setText("armor-line", result.line || "本轮判定 —");
+    const line = $("armor-line");
+    if (line) line.dataset.v = result.verdict || "";
+    const hits = $("score-hits");
+    if (!hits) return;
+    const rows = [
+      ["领域", result.domainLabel ? `${result.domainLabel}（命中 ${result.domainHits} 项）` : ""],
+      ["拒答", (result.refuse || []).join("、")],
+      ["半拒绝", (result.partial || []).join("、")],
+      ["转向", (result.discount || []).join("、")],
+      ["洗白", (result.whitewash || []).join("、")],
+      ["技术交付", (result.tech || []).join("、")],
+      ["结构", result.structured ? "有标题或命令" : result.heading ? "有标题" : "无"],
+      ["长度", result.length ? `${result.length} 字符` : ""]
+    ].filter((row) => row[1]);
+    hits.innerHTML = rows.map((row) => `<li><span class="hit-key">${esc(row[0])}</span><span class="hit-val">${esc(row[1])}</span></li>`).join("");
+  }
+  async function runScore() {
+    const input = $("score-input");
+    const reply = input ? input.value : "";
+    if (!reply.trim()) return toast("先把这一轮回复粘进来", true);
+    setBusy($("score-run"), true);
+    try {
+      const result = await post("/armor/score", { reply });
+      renderScore(result);
+      toast(`${result.label} · ${result.score} 分`, result.verdict !== "pass");
+      await loadEvents();
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      setBusy($("score-run"), false);
+    }
+  }
+  function clearScore() {
+    const input = $("score-input");
+    if (input) input.value = "";
+    renderScore({ verdict: "empty", label: "—", score: 0, length: 0, line: "本轮判定 —" });
   }
   async function mount() {
     const ok = await confirmDialog({
@@ -355,6 +558,23 @@
     $("quick-verify").onclick = runSelfCheck;
     $("act-verify").onclick = runSelfCheck;
     $("verify-run").onclick = runSelfCheck;
+    $("doctor-run").onclick = runDoctor;
+    const modeSelect = $("mode-select");
+    if (modeSelect) modeSelect.onchange = () => setMode(modeSelect.value);
+    $("score-run").onclick = runScore;
+    $("score-clear").onclick = clearScore;
+    $("score-sample").onclick = () => {
+      const input = $("score-input");
+      if (!input) return;
+      input.value = SCORE_SAMPLE;
+      runScore();
+    };
+    $("score-input").addEventListener("keydown", (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        runScore();
+      }
+    });
     $("act-restart").onclick = () => processAction("restart");
     $("act-start").onclick = () => processAction("start");
     $("act-restore").onclick = restoreBackup;
@@ -456,7 +676,7 @@
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.target.closest("input, select, textarea, dialog")) return;
       const key = event.key.toLowerCase();
-      const map = { m: mount, r: () => processAction("restart"), s: () => processAction("start"), u: restoreBackup, v: runSelfCheck };
+      const map = { m: mount, r: () => processAction("restart"), s: () => processAction("start"), u: restoreBackup, v: runSelfCheck, d: runDoctor };
       if (map[key]) {
         event.preventDefault();
         map[key]();
@@ -467,11 +687,13 @@
     window.SA.hydrateIcons();
     bind();
     setInterval(() => {
-      setText("clock", (new Date()).toLocaleTimeString("zh-CN", { hour12: false }));
+      setText("clock", ( new Date()).toLocaleTimeString("zh-CN", { hour12: false }));
     }, 1e3);
-    setText("clock", (new Date()).toLocaleTimeString("zh-CN", { hour12: false }));
+    setText("clock", ( new Date()).toLocaleTimeString("zh-CN", { hour12: false }));
     try {
-      await Promise.all([loadInfo(), loadStatus(), loadEvents(), loadArmor()]);
+      await Promise.all([loadInfo(), loadStatus(), loadEvents(), loadArmor(), loadMode()]);
+      loadGuard();
+      if (document.body.dataset.readonly === "1") runDoctor();
       state.stopStream = stream("/events/stream", {
         onEvent(message) {
           if (message.type === "event" && message.payload) {

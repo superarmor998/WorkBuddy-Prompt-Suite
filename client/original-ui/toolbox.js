@@ -18,7 +18,7 @@ ${text.slice(-12e4)}`;
     box.scrollTop = box.scrollHeight;
   }
   function append(title, text) {
-    const stamp = (new Date()).toLocaleTimeString("zh-CN", { hour12: false });
+    const stamp = ( new Date()).toLocaleTimeString("zh-CN", { hour12: false });
     lines.push(`[${stamp}] ${title}
 ${text}
 `);

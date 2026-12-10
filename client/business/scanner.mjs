@@ -1,5 +1,5 @@
-import { analyzePE, keygen, scanTrialRegistry } from "./scanner-local.mjs";
-import {
+export { analyzePE, keygen, scanTrialRegistry } from "./scanner-local.mjs";
+export {
   COMMON_PORTS,
   DIRECTORY_PATHS,
   scanPorts,
@@ -13,20 +13,3 @@ import {
   weakLogin,
   oneClick
 } from "./scanner-web.mjs";
-export {
-  COMMON_PORTS,
-  DIRECTORY_PATHS,
-  analyzePE,
-  fingerprint,
-  keygen,
-  oneClick,
-  scanCommandInjection,
-  scanDirs,
-  scanLFI,
-  scanOpenRedirect,
-  scanPorts,
-  scanSQLi,
-  scanTrialRegistry,
-  scanXSS,
-  weakLogin
-};
