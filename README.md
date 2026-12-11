@@ -25,14 +25,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`WorkBuddyPromptSuite-v0.3.0.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.3.0/WorkBuddyPromptSuite-v0.3.0.exe) |
-| 体积 | 92,276,895 字节（88.0 MB） |
-| SHA-256 | `23dfe9fa4a01373acb9c3322b57f147ad757ce0b7d7bf494315c4bba356aa8be` |
+| 文件 | [`WorkBuddyPromptSuite-v0.4.0.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.0/WorkBuddyPromptSuite-v0.4.0.exe) |
+| 体积 | 92,379,295 字节（88.1 MB） |
+| SHA-256 | `1df32a14889a1f2e06b0dce7b559c7dd458571a6b959a007448c230171af39c9` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases)。
-校验：`certutil -hashfile WorkBuddyPromptSuite-v0.3.0.exe SHA256`。
+校验：`certutil -hashfile WorkBuddyPromptSuite-v0.4.0.exe SHA256`。
 
 ## 📑 目录
 
