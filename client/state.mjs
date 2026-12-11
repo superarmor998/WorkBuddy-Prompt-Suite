@@ -1,44 +1,59 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { nowSec } from "../shared/crypto.mjs";
-import { APP_DIR_NAME } from "./config.mjs";
-export const GUARD_SALT = "wb-prompt-suite-guard-v1";
+
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { nowSec } from '../shared/crypto.mjs';
+import { APP_DIR_NAME } from './config.mjs';
+
+
+
+
+
+
+export const GUARD_SALT = 'wb-prompt-suite-guard-v1';
+
 export function stateDir() {
-  const base = process.platform === "win32" ? process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local") : process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share");
+  const base = process.platform === 'win32'
+    ? (process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'))
+    : (process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'));
   return path.join(base, APP_DIR_NAME);
 }
+
 export const files = {
-  guardConfig: () => path.join(stateDir(), "guard.config.json"),
-  guardManifest: () => path.join(stateDir(), "guard.manifest.json"),
-  guardStrikes: () => path.join(stateDir(), "guard-strikes.json"),
-  guardLast: () => path.join(stateDir(), "guard-last.json"),
+  guardConfig: () => path.join(stateDir(), 'guard.config.json'),
+  guardManifest: () => path.join(stateDir(), 'guard.manifest.json'),
+  guardStrikes: () => path.join(stateDir(), 'guard-strikes.json'),
+  guardLast: () => path.join(stateDir(), 'guard-last.json'),
   
-  guardPlane: () => path.join(stateDir(), "guard.plane.json"),
-  guardLedger: () => path.join(stateDir(), "guard.ledger.jsonl"),
-  locked: () => path.join(stateDir(), "locked.json"),
-  cleanExit: () => path.join(stateDir(), "clean-exit.json"),
-  integrity: () => path.join(stateDir(), "integrity.json"),
-  clock: () => path.join(stateDir(), "clock.json"),
-  mode: () => path.join(stateDir(), "mode.json"),
-  consoleToken: () => path.join(stateDir(), "console-token.txt"),
-  termsAck: () => path.join(stateDir(), "terms-ack.json"),
-  launchLog: () => path.join(stateDir(), "启动日志.txt"),
-  auditDir: () => path.join(stateDir(), "audit")
+  guardPlane: () => path.join(stateDir(), 'guard.plane.json'),
+  guardLedger: () => path.join(stateDir(), 'guard.ledger.jsonl'),
+  locked: () => path.join(stateDir(), 'locked.json'),
+  cleanExit: () => path.join(stateDir(), 'clean-exit.json'),
+  integrity: () => path.join(stateDir(), 'integrity.json'),
+  clock: () => path.join(stateDir(), 'clock.json'),
+  mode: () => path.join(stateDir(), 'mode.json'),
+  consoleToken: () => path.join(stateDir(), 'console-token.txt'),
+  termsAck: () => path.join(stateDir(), 'terms-ack.json'),
+  launchLog: () => path.join(stateDir(), '启动日志.txt'),
+  auditDir: () => path.join(stateDir(), 'audit'),
 };
+
 export function ensureStateDir() {
   fs.mkdirSync(stateDir(), { recursive: true });
   return stateDir();
 }
+
+
+
 export function appendAudit(entry) {
   try {
     const dir = files.auditDir();
     fs.mkdirSync(dir, { recursive: true });
-    const d =  new Date();
-    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const line = `${JSON.stringify({ at: nowSec(), ...entry })}
-`;
-    fs.appendFileSync(path.join(dir, `console-${day}.jsonl`), line, "utf8");
-  } catch {
-  }
+    const d = new Date();
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const line = `${JSON.stringify({ at: nowSec(), ...entry })}\n`;
+    fs.appendFileSync(path.join(dir, `console-${day}.jsonl`), line, 'utf8');
+  } catch { }
 }

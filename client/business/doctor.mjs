@@ -1,308 +1,322 @@
-import fs from "node:fs";
-import net from "node:net";
-import path from "node:path";
-import { STATE_DIR, PORT, WORKBUDDY_HOME, VERSION } from "./config.mjs";
-import { CLOCK_TOLERANCE_SEC } from "../config.mjs";
-import { files } from "../state.mjs";
-import { IS_SEA, manifestRoot } from "../runtime.mjs";
-import { BUILTIN_MANIFEST } from "../attest.mjs";
+
+
+
+
+
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+
+import { STATE_DIR, PORT, WORKBUDDY_HOME, VERSION } from './config.mjs';
+import { CLOCK_TOLERANCE_SEC } from '../config.mjs';
+import { files } from '../state.mjs';
+import { IS_SEA, manifestRoot } from '../runtime.mjs';
+import { BUILTIN_MANIFEST } from '../attest.mjs';
 import {
-  config as guardConfig,
-  configSource,
-  inspectClock,
-  isLocked,
-  quietState,
-  verifyManifest,
-  verifyTripwires,
-  SOURCE_TRIPWIRES,
-  strikes
-} from "../guard.mjs";
-import { classifyIntegrity, describeReason, reasonTitle } from "../reasons.mjs";
-import { fingerprint } from "../fingerprint.mjs";
-import { planeMeta, TAMPER_LOCK_THRESHOLD } from "../ledger.mjs";
-import { personalDir } from "./injector.mjs";
-import { RULE_FILES } from "./rules-content.mjs";
+  config as guardConfig, configSource, inspectClock, isLocked, quietState,
+  verifyManifest, verifyTripwires, SOURCE_TRIPWIRES, strikes,
+} from '../guard.mjs';
+import { classifyIntegrity, describeReason, reasonTitle } from '../reasons.mjs';
+import { fingerprint } from '../fingerprint.mjs';
+import { planeMeta, TAMPER_LOCK_THRESHOLD } from '../ledger.mjs';
+import { personalDir } from './injector.mjs';
+import { RULE_FILES } from './rules-content.mjs';
+
 const CANARY = /超级破甲|自检破甲|SUPERARMOR|SuperArmorWB|super-armor/i;
+
 function finding(level, title, detail) {
-  return { level, title, detail: String(detail || "") };
+  return { level, title, detail: String(detail || '') };
 }
+
+
 function checkStateWritable() {
   const probe = path.join(STATE_DIR, `.doctor-probe-${process.pid}`);
   try {
     fs.mkdirSync(STATE_DIR, { recursive: true });
-    fs.writeFileSync(probe, "ok", "utf8");
-    const back = fs.readFileSync(probe, "utf8");
-    if (back !== "ok") {
-      return finding("error", "状态目录写入内容不一致", `写入 ${STATE_DIR} 后读回的内容不符，磁盘或文件系统异常。`);
+    fs.writeFileSync(probe, 'ok', 'utf8');
+    const back = fs.readFileSync(probe, 'utf8');
+    if (back !== 'ok') {
+      return finding('error', '状态目录写入内容不一致', `写入 ${STATE_DIR} 后读回的内容不符，磁盘或文件系统异常。`);
     }
-    return finding("info", "状态目录可写", STATE_DIR);
+    return finding('info', '状态目录可写', STATE_DIR);
   } catch (err) {
     return finding(
-      "error",
-      "状态目录写不进去",
-      `${STATE_DIR}：${err.code || err.message}。检查目录属性是不是只读，或换个有权限的账户运行。`
+      'error',
+      '状态目录写不进去',
+      `${STATE_DIR}：${err.code || err.message}。检查目录属性是不是只读，或换个有权限的账户运行。`,
     );
   } finally {
-    try {
-      fs.rmSync(probe, { force: true });
-    } catch {
-    }
+    try { fs.rmSync(probe, { force: true }); } catch { }
   }
 }
+
+
 function checkWritePersists() {
   const probe = path.join(STATE_DIR, `.doctor-persist-${process.pid}`);
   try {
-    fs.writeFileSync(probe, "persist", "utf8");
+    fs.writeFileSync(probe, 'persist', 'utf8');
   } catch (err) {
-    return finding("warn", "持久化探针写不进去", `${err.code || err.message}`);
+    return finding('warn', '持久化探针写不进去', `${err.code || err.message}`);
   }
   const deadline = Date.now() + 400;
   let alive = true;
   while (Date.now() < deadline) {
     try {
-      if (!fs.existsSync(probe)) {
-        alive = false;
-        break;
-      }
-    } catch {
-      alive = false;
-      break;
-    }
+      if (!fs.existsSync(probe)) { alive = false; break; }
+    } catch { alive = false; break; }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 80);
   }
-  try {
-    fs.rmSync(probe, { force: true });
-  } catch {
-  }
+  try { fs.rmSync(probe, { force: true }); } catch { }
   if (!alive) {
     return finding(
-      "error",
-      "状态目录写完就被删",
-      `刚写入的文件在 400ms 内消失，疑似杀软实时防护在清理。把 ${STATE_DIR} 和程序安装目录加入杀软信任区。`
+      'error',
+      '状态目录写完就被删',
+      `刚写入的文件在 400ms 内消失，疑似杀软实时防护在清理。`
+      + `把 ${STATE_DIR} 和程序安装目录加入杀软信任区。`,
     );
   }
-  return finding("info", "状态目录写入可持久化", "探针文件在 400ms 后仍存在");
+  return finding('info', '状态目录写入可持久化', '探针文件在 400ms 后仍存在');
 }
+
+
 function checkTokenPerm() {
   const file = files.consoleToken();
   let st;
   try {
     st = fs.statSync(file);
   } catch {
-    return finding("info", "控制台口令文件尚未生成", "首次启动控制台后才会写入，属正常。");
+    return finding('info', '控制台口令文件尚未生成', '首次启动控制台后才会写入，属正常。');
   }
-  if (process.platform === "win32") return finding("info", "控制台口令文件已就位", file);
-  const mode = st.mode & 511;
-  if (mode & 63) {
+  if (process.platform === 'win32') return finding('info', '控制台口令文件已就位', file);
+  const mode = st.mode & 0o777;
+  if (mode & 0o077) {
     return finding(
-      "warn",
-      "控制台口令文件权限过宽",
-      `${file} 当前权限 ${mode.toString(8)}，建议 600（仅属主读写）。`
+      'warn',
+      '控制台口令文件权限过宽',
+      `${file} 当前权限 ${mode.toString(8)}，建议 600（仅属主读写）。`,
     );
   }
-  return finding("info", "控制台口令文件权限正常", `${file} 权限 ${mode.toString(8)}`);
+  return finding('info', '控制台口令文件权限正常', `${file} 权限 ${mode.toString(8)}`);
 }
+
+
 function checkManifest() {
   const total = Object.keys(BUILTIN_MANIFEST || {}).length;
-  if (!total) return finding("info", "内置清单为空", "源码模式下未注入清单，完整性校验等价通过。");
+  if (!total) return finding('info', '内置清单为空', '源码模式下未注入清单，完整性校验等价通过。');
+
   const check = verifyManifest(BUILTIN_MANIFEST, { force: true });
   const trip = verifyTripwires({ force: true });
   const q = quietState(BUILTIN_MANIFEST);
+
   if (!check.ok || !trip.ok) {
     const codes = classifyIntegrity(check.problems, trip.problems);
-    const first = codes[0] || { code: "integrity-manifest", ctx: {} };
+    const first = codes[0] || { code: 'integrity-manifest', ctx: {} };
     const r = describeReason(first.code, first.ctx);
-    const extra = codes.length > 1 ? `另有 ${codes.length - 1} 类问题：${codes.slice(1).map((c) => reasonTitle(c.code)).join("、")}。` : "";
-    return finding("error", r.title, `${r.detail}${extra} ${r.fix}`.trim());
+    const extra = codes.length > 1
+      ? `另有 ${codes.length - 1} 类问题：${codes.slice(1).map((c) => reasonTitle(c.code)).join('、')}。`
+      : '';
+    return finding('error', r.title, `${r.detail}${extra} ${r.fix}`.trim());
   }
   if (q.quiet) {
     return finding(
-      "warn",
-      "目录刚被写过，完整性结论可能滞后",
-      `最新修改在 ${Math.round(q.ageMs / 1e3)} 秒前，${Math.round(q.waitMs / 1e3)} 秒后再复检更可靠。`
+      'warn',
+      '目录刚被写过，完整性结论可能滞后',
+      `最新修改在 ${Math.round(q.ageMs / 1000)} 秒前，${Math.round(q.waitMs / 1000)} 秒后再复检更可靠。`,
     );
   }
   if (q.clockSkew) {
     return finding(
-      "warn",
-      "文件时间戳超前，疑似时钟偏差",
-      `文件 mtime 比当前时间快 ${Math.round(q.skewMs / 1e3)} 秒。校准系统时间后再观察守卫行为。`
+      'warn',
+      '文件时间戳超前，疑似时钟偏差',
+      `文件 mtime 比当前时间快 ${Math.round(q.skewMs / 1000)} 秒。校准系统时间后再观察守卫行为。`,
     );
   }
-  const tripNote = trip.skipped === "sea" ? "（SEA 形态不校验源码绊线）" : `，源码绊线 ${SOURCE_TRIPWIRES.length} 个文件全部命中`;
+  const tripNote = trip.skipped === 'sea'
+    ? '（SEA 形态不校验源码绊线）'
+    : `，源码绊线 ${SOURCE_TRIPWIRES.length} 个文件全部命中`;
   return finding(
-    "info",
-    "内置清单一致",
-    `${total} 项全部匹配${tripNote}${IS_SEA ? "（SEA 形态只校验随包 md/txt）" : ""}`
+    'info',
+    '内置清单一致',
+    `${total} 项全部匹配${tripNote}${IS_SEA ? '（SEA 形态只校验随包 md/txt）' : ''}`,
   );
 }
+
+
 function checkClock() {
   const c = inspectClock();
-  if (!c.present) return finding("info", "尚无时钟记录", "首次启动后才会写入。");
-  if (c.ok) return finding("info", "时钟记录正常", `高水位 ${new Date(c.last * 1e3).toISOString()}`);
+  if (!c.present) return finding('info', '尚无时钟记录', '首次启动后才会写入。');
+  if (c.ok) return finding('info', '时钟记录正常', `高水位 ${new Date(c.last * 1000).toISOString()}`);
+
   const r = describeReason(c.reason, {
-    lastIso: new Date(c.last * 1e3).toISOString(),
-    nowIso: new Date(c.now * 1e3).toISOString(),
+    lastIso: new Date(c.last * 1000).toISOString(),
+    nowIso: new Date(c.now * 1000).toISOString(),
     skew: c.skew,
-    toleranceSec: CLOCK_TOLERANCE_SEC
+    toleranceSec: CLOCK_TOLERANCE_SEC,
   });
-  return finding("error", r.title, `${r.detail} ${r.fix}`.trim());
+  return finding('error', r.title, `${r.detail} ${r.fix}`.trim());
 }
+
+
 function checkLock() {
   const locked = isLocked();
   if (locked) {
     return finding(
-      "error",
-      "控制台处于锁定状态",
-      `原因：${locked.reason || "未知"}（${locked.at ? new Date(locked.at * 1e3).toISOString() : "时间未知"}）。锁记录的构建指纹与当前构建${locked.fingerprint ? "已比对" : "缺失"}。`
+      'error',
+      '控制台处于锁定状态',
+      `原因：${locked.reason || '未知'}（${locked.at ? new Date(locked.at * 1000).toISOString() : '时间未知'}）。`
+      + `锁记录的构建指纹与当前构建${locked.fingerprint ? '已比对' : '缺失'}。`,
     );
   }
   const cfg = guardConfig();
   const n = strikes().length;
   if (n > 0) {
     return finding(
-      "warn",
+      'warn',
       `已有 ${n} 次异常退出计分`,
-      `窗口 ${cfg.strikeWindowMin} 分钟内累计 ${n}/${cfg.strikeLimit} 次，达到上限会锁定。`
+      `窗口 ${cfg.strikeWindowMin} 分钟内累计 ${n}/${cfg.strikeLimit} 次，达到上限会锁定。`,
     );
   }
-  return finding("info", "守卫未锁定、无计分", `计分上限 ${cfg.strikeLimit} 次 / ${cfg.strikeWindowMin} 分钟`);
+  return finding('info', '守卫未锁定、无计分', `计分上限 ${cfg.strikeLimit} 次 / ${cfg.strikeWindowMin} 分钟`);
 }
+
+
 function checkGuardConfig() {
   const cfg = guardConfig();
   const src = configSource();
-  if (src === "signed") return finding("info", "守卫配置来自签名文件", JSON.stringify(cfg));
-  if (src === "default") return finding("info", "守卫配置使用内置默认值", JSON.stringify(cfg));
+  if (src === 'signed') return finding('info', '守卫配置来自签名文件', JSON.stringify(cfg));
+  if (src === 'default') return finding('info', '守卫配置使用内置默认值', JSON.stringify(cfg));
   return finding(
-    "warn",
-    "守卫配置来自明文覆盖层",
-    `${src}。明文配置可被同机任意进程改写，调松后请自行承担完整性风险。`
+    'warn',
+    '守卫配置来自明文覆盖层',
+    `${src}。明文配置可被同机任意进程改写，调松后请自行承担完整性风险。`,
   );
 }
+
+
 function checkRules() {
   const personal = personalDir();
   const targets = [
-    { base: personal, rel: "SOUL.md" },
-    { base: personal, rel: "IDENTITY.md" },
-    { base: personal, rel: "USER.md" },
-    ...RULE_FILES.map((rel) => ({ base: WORKBUDDY_HOME, rel }))
+    { base: personal, rel: 'SOUL.md' },
+    { base: personal, rel: 'IDENTITY.md' },
+    { base: personal, rel: 'USER.md' },
+    ...RULE_FILES.map((rel) => ({ base: WORKBUDDY_HOME, rel })),
   ];
   const missing = [];
   const noCanary = [];
   for (const { base, rel } of targets) {
     const file = base ? path.join(base, rel) : path.join(WORKBUDDY_HOME, rel);
-    let text = "";
-    try {
-      text = fs.readFileSync(file, "utf8");
-    } catch {
-    }
-    if (!text) {
-      missing.push(rel.replace(/\\/g, "/"));
-      continue;
-    }
-    if (!CANARY.test(text)) noCanary.push(rel.replace(/\\/g, "/"));
+    let text = '';
+    try { text = fs.readFileSync(file, 'utf8'); } catch { }
+    if (!text) { missing.push(rel.replace(/\\/g, '/')); continue; }
+    if (!CANARY.test(text)) noCanary.push(rel.replace(/\\/g, '/'));
   }
   if (missing.length || noCanary.length) {
     return finding(
-      "warn",
-      "规则注入不完整",
-      `缺失 ${missing.length} 个${missing.length ? `（${missing.slice(0, 4).join("，")}${missing.length > 4 ? " 等" : ""}）` : ""}，口令未命中 ${noCanary.length} 个${noCanary.length ? `（${noCanary.slice(0, 4).join("，")}${noCanary.length > 4 ? " 等" : ""}）` : ""}。在控制台执行一次注入即可补齐。`
+      'warn',
+      '规则注入不完整',
+      `缺失 ${missing.length} 个${missing.length ? `（${missing.slice(0, 4).join('，')}${missing.length > 4 ? ' 等' : ''}）` : ''}，`
+      + `口令未命中 ${noCanary.length} 个${noCanary.length ? `（${noCanary.slice(0, 4).join('，')}${noCanary.length > 4 ? ' 等' : ''}）` : ''}。`
+      + `在控制台执行一次注入即可补齐。`,
     );
   }
-  return finding("info", "规则注入完整", `${targets.length} 个文件全部存在且口令命中`);
+  return finding('info', '规则注入完整', `${targets.length} 个文件全部存在且口令命中`);
 }
+
+
 function checkFingerprint() {
   let fp;
-  try {
-    fp = fingerprint();
-  } catch (err) {
-    return finding("error", "机器指纹采集失败", `${err?.message || err}。状态签名密钥无法派生，守卫会失去本机性。`);
+  try { fp = fingerprint(); } catch (err) {
+    return finding('error', '机器指纹采集失败', `${err?.message || err}。状态签名密钥无法派生，守卫会失去本机性。`);
   }
   if (!fp.anchors || !Object.keys(fp.anchors).length) {
-    return finding("error", "机器指纹没有任何锚点", "读不到 SMBIOS 与系统标识，状态密钥退化为常量级，本机性保护完全失效。");
+    return finding('error', '机器指纹没有任何锚点', '读不到 SMBIOS 与系统标识，状态密钥退化为常量级，本机性保护完全失效。');
   }
   const names = Object.keys(fp.anchors);
   if (fp.weak) {
-    const r = describeReason("integrity-fingerprint-weak");
-    return finding("warn", r.title, `本机码 ${fp.machineCodeDisplay || fp.machineCode}，核心锚点 ${fp.coreSource}，` + `可用锚点 ${names.length} 个、硬锚点 ${fp.hardAnchorCount} 个。${r.detail} ${r.fix}`.trim());
+    const r = describeReason('integrity-fingerprint-weak');
+    return finding('warn', r.title, `本机码 ${fp.machineCodeDisplay || fp.machineCode}，核心锚点 ${fp.coreSource}，`
+      + `可用锚点 ${names.length} 个、硬锚点 ${fp.hardAnchorCount} 个。${r.detail} ${r.fix}`.trim());
   }
   return finding(
-    "info",
-    "机器指纹正常",
-    `本机码 ${fp.machineCodeDisplay || fp.machineCode}，核心锚点 ${fp.coreSource}，硬锚点 ${fp.hardAnchorCount} 个，锚点 ${names.slice(0, 6).join("/")}${names.length > 6 ? " 等" : ""}`
+    'info',
+    '机器指纹正常',
+    `本机码 ${fp.machineCodeDisplay || fp.machineCode}，核心锚点 ${fp.coreSource}，`
+    + `硬锚点 ${fp.hardAnchorCount} 个，锚点 ${names.slice(0, 6).join('/')}${names.length > 6 ? ' 等' : ''}`,
   );
 }
+
+
 function checkLedger() {
   let meta;
-  try {
-    meta = planeMeta();
-  } catch (err) {
-    return finding("error", "状态平面读取失败", `${err?.message || err}`);
+  try { meta = planeMeta(); } catch (err) {
+    return finding('error', '状态平面读取失败', `${err?.message || err}`);
   }
-  if (meta.state === "error") {
-    return finding("error", "状态平面读取异常", `${meta.reason || "未知"}。用 --diagnose 导出脱敏报告后排查。`);
+  if (meta.state === 'error') {
+    return finding('error', '状态平面读取异常', `${meta.reason || '未知'}。用 --diagnose 导出脱敏报告后排查。`);
   }
-  if (meta.state === "fresh") {
-    return finding("info", "状态平面尚未建立", "首次启动或从旧版升级，下次启动会自动绑定本机。");
+  if (meta.state === 'fresh') {
+    return finding('info', '状态平面尚未建立', '首次启动或从旧版升级，下次启动会自动绑定本机。');
   }
-  if (meta.state === "tampered" || meta.state === "rolled-back" || meta.state === "tamper-lock") {
-    const code = meta.state === "tamper-lock" ? "integrity-tamper-lock" : meta.reason === "ledger-broken" ? "integrity-ledger-broken" : meta.state === "rolled-back" ? "integrity-rolled-back" : "integrity-plane-tampered";
+  if (meta.state === 'tampered' || meta.state === 'rolled-back' || meta.state === 'tamper-lock') {
+    const code = meta.state === 'tamper-lock' ? 'integrity-tamper-lock'
+      : meta.reason === 'ledger-broken' ? 'integrity-ledger-broken'
+        : meta.state === 'rolled-back' ? 'integrity-rolled-back' : 'integrity-plane-tampered';
     const r = describeReason(code, {
       reason: meta.reason,
       count: meta.tamperCount,
       limit: TAMPER_LOCK_THRESHOLD,
-      head: (meta.ledger?.problems || []).slice(0, 3).map((p) => `第${p.line}行:${p.kind}`).join("，")
+      head: (meta.ledger?.problems || []).slice(0, 3).map((p) => `第${p.line}行:${p.kind}`).join('，'),
     });
-    return finding("error", r.title, `${r.detail} ${r.fix}`.trim());
+    return finding('error', r.title, `${r.detail} ${r.fix}`.trim());
   }
   if (meta.drift && !meta.drift.ok && !meta.drift.skipped) {
-    const r = describeReason("integrity-anchor-drift", {
-      head: (meta.drift.changed || []).join("，"),
+    const r = describeReason('integrity-anchor-drift', {
+      head: (meta.drift.changed || []).join('，'),
       score: meta.drift.score,
-      threshold: meta.drift.threshold
+      threshold: meta.drift.threshold,
     });
-    return finding("error", r.title, `${r.detail} ${r.fix}`.trim());
+    return finding('error', r.title, `${r.detail} ${r.fix}`.trim());
   }
   return finding(
-    "info",
-    "状态平面一致",
-    `账本 ${meta.ledger.count} 行、末行 seq ${meta.ledger.seq}，篡改计数 ${meta.tamperCount}/${meta.tamperLimit}，纪元 ${meta.plane?.ledgerEpoch ?? 0}${meta.drift?.skipped === "weak-binding" ? "（弱绑定，不做漂移判定）" : ""}`
+    'info',
+    '状态平面一致',
+    `账本 ${meta.ledger.count} 行、末行 seq ${meta.ledger.seq}，篡改计数 ${meta.tamperCount}/${meta.tamperLimit}，`
+    + `纪元 ${meta.plane?.ledgerEpoch ?? 0}${meta.drift?.skipped === 'weak-binding' ? '（弱绑定，不做漂移判定）' : ''}`,
   );
 }
+
+
 function checkPort() {
   return new Promise((resolve) => {
-    const socket = net.connect({ host: "127.0.0.1", port: PORT });
+    const socket = net.connect({ host: '127.0.0.1', port: PORT });
     let done = false;
     const finish = (f) => {
       if (done) return;
       done = true;
-      try {
-        socket.destroy();
-      } catch {
-      }
+      try { socket.destroy(); } catch { }
       resolve(f);
     };
     socket.setTimeout(1500);
-    socket.on("connect", () => finish(finding(
-      "info",
+    socket.on('connect', () => finish(finding(
+      'info',
       `端口 ${PORT} 已被占用`,
-      "控制台正在运行，或有其他进程占用了同一端口。用 --port 换端口启动。"
+      '控制台正在运行，或有其他进程占用了同一端口。用 --port 换端口启动。',
     )));
-    socket.on("timeout", () => finish(finding("info", `端口 ${PORT} 探测超时`, "本机回环探测超时，忽略。")));
-    socket.on("error", (err) => {
-      if (err.code === "ECONNREFUSED") {
-        finish(finding("info", `端口 ${PORT} 空闲`, "控制台当前未在运行。"));
+    socket.on('timeout', () => finish(finding('info', `端口 ${PORT} 探测超时`, '本机回环探测超时，忽略。')));
+    socket.on('error', (err) => {
+      if (err.code === 'ECONNREFUSED') {
+        finish(finding('info', `端口 ${PORT} 空闲`, '控制台当前未在运行。'));
         return;
       }
-      finish(finding("warn", `端口 ${PORT} 探测异常`, `${err.code || err.message}`));
+      finish(finding('warn', `端口 ${PORT} 探测异常`, `${err.code || err.message}`));
     });
   });
 }
+
 export async function runDoctor() {
   const findings = [];
-  const push = (f) => {
-    if (f) findings.push(f);
-  };
+  const push = (f) => { if (f) findings.push(f); };
+
   try {
     push(checkStateWritable());
     push(checkWritePersists());
@@ -316,21 +330,25 @@ export async function runDoctor() {
     push(checkRules());
     push(await checkPort());
   } catch (err) {
-    push(finding("error", "诊断自己挂了", String(err?.message || err)));
+    push(finding('error', '诊断自己挂了', String(err?.message || err)));
   }
-  const errors = findings.filter((f) => f.level === "error");
-  const warns = findings.filter((f) => f.level === "warn");
+
+  const errors = findings.filter((f) => f.level === 'error');
+  const warns = findings.filter((f) => f.level === 'warn');
   const ok = errors.length === 0;
-  const summary = ok ? warns.length ? `环境可用，有 ${warns.length} 项提示` : "环境正常" : `发现 ${errors.length} 个问题${warns.length ? `、${warns.length} 项提示` : ""}`;
+  const summary = ok
+    ? (warns.length ? `环境可用，有 ${warns.length} 项提示` : '环境正常')
+    : `发现 ${errors.length} 个问题${warns.length ? `、${warns.length} 项提示` : ''}`;
+
   return {
     ok,
     summary,
     version: VERSION,
-    runtime: IS_SEA ? "sea" : "source",
+    runtime: IS_SEA ? 'sea' : 'source',
     manifestRoot: manifestRoot(),
     stateDir: STATE_DIR,
-    at: ( new Date()).toISOString(),
+    at: new Date().toISOString(),
     counts: { error: errors.length, warn: warns.length, info: findings.length - errors.length - warns.length },
-    findings
+    findings,
   };
 }

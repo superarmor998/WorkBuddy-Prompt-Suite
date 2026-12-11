@@ -1,104 +1,188 @@
-(function() {
+
+(function () {
   const { api, post, esc, toast, confirmDialog, fmtTime, fmtDateTime, fmtDuration, stream, setBusy } = window.SA;
-  const $ = (id) => document.getElementById(id);
-  const state = { status: null, plan: null, license: null, info: null, events: [], stopStream: null };
-  const layerState = (layer) => {
-    if (layer.ok) return { tone: "ok", label: "已注入" };
-    if (layer.ready) return { tone: "warn", label: "就绪·口令未命中" };
-    return { tone: "error", label: "缺文件" };
+  const $ = id => document.getElementById(id);
+  const state = {
+    status: null,
+    plan: null,
+    license: null,
+    info: null,
+    events: [],
+    stopStream: null,
+    targets: [],
+    target: localStorage.getItem('inject-target') || 'wb',
+    verify: { ok: null, text: '未跑' },
   };
+
+  const layerState = layer => {
+    if (layer.ok) return { tone: 'ok', label: '已注入' };
+    if (layer.ready) return { tone: 'warn', label: '就绪·口令未命中' };
+    return { tone: 'error', label: '缺文件' };
+  };
+
   function setTone(node, tone) {
     if (node) node.dataset.tone = tone;
   }
+
   function setText(id, text) {
     const node = $(id);
     if (node) node.textContent = text;
   }
+
   async function loadInfo() {
-    const info = await api("/system/info");
+    const info = await api('/system/info');
     state.info = info;
-    setText("version", `v${info.version}`);
-    setText("build-id", info.build || "—");
-    setText("wb-path", info.workBuddyHome || "—");
-    const conn = $("conn");
-    conn.textContent = "已连接";
-    $("led").dataset.state = "ok";
+    setText('version', `v${info.version}`);
+    setText('build-id', info.build || '—');
+    setText('wb-path', info.workBuddyHome || '—');
+    const conn = $('conn');
+    conn.textContent = '已连接';
+    $('led').dataset.state = 'ok';
     renderReadOnly(info.readOnly || null);
   }
+
+  
   function renderReadOnly(readOnly) {
-    const banner = $("readonly-banner");
+    const banner = $('readonly-banner');
     if (!banner) return;
     if (!readOnly) {
       banner.hidden = true;
-      document.body.dataset.readonly = "0";
+      document.body.dataset.readonly = '0';
       return;
     }
     banner.hidden = false;
-    document.body.dataset.readonly = "1";
-    setText("readonly-title", `只读降级：${readOnly.reason || "未知原因"}`);
-    setText("readonly-detail", `${readOnly.detail || ""} 写入类操作已全部拦截，查看与诊断照常可用。`);
+    document.body.dataset.readonly = '1';
+    setText('readonly-title', `只读降级：${readOnly.reason || '未知原因'}`);
+    setText('readonly-detail', `${readOnly.detail || ''} 写入类操作已全部拦截，查看与诊断照常可用。`);
   }
+
   async function loadStatus() {
+    const query = `?target=${encodeURIComponent(state.target)}`;
     const [status, plan, dirsResult] = await Promise.all([
-      api("/injection/status"),
-      api("/injection/plan"),
-      api("/system/dirs").catch(() => ({ dirs: [] }))
+      api(`/injection/status${query}`),
+      api(`/injection/plan${query}`),
+      api('/system/dirs').catch(() => ({ dirs: [] })),
     ]);
     state.status = status;
     state.plan = plan;
     renderStatus();
     renderLayers(status.layers);
     renderTargets(dirsResult.dirs || []);
-    setText("dir-count", `${(dirsResult.dirs || []).length} 个`);
-    setText("probe", `${status.pids.length} 个进程`);
-    $("probe").dataset.ok = status.pids.length ? "1" : "0";
+    setText('dir-count', `${(dirsResult.dirs || []).length} 个`);
+    setText('probe', `${status.pids.length} 个进程`);
+    $('probe').dataset.ok = status.pids.length ? '1' : '0';
   }
+
+  async function loadInjectTargets() {
+    const { targets } = await api('/injection/targets');
+    state.targets = targets || [];
+    renderInjectTargets();
+  }
+
+  function renderInjectTargets() {
+    const select = $('inject-target');
+    if (!select) return;
+    if (!state.targets.length) {
+      select.innerHTML = '<option value="">没有可用目标</option>';
+      return;
+    }
+    if (!state.targets.some(item => item.id === state.target)) state.target = state.targets[0].id;
+    select.innerHTML = state.targets.map(item => `
+      <option value="${esc(item.id)}"${item.available ? '' : ' disabled'}>${esc(item.name)} · ${item.counts.injected}/${item.counts.total}${item.available ? '' : ' · 未安装'}</option>`).join('');
+    select.value = state.target;
+  }
+
+  function setVerifyMark(ok, text) {
+    state.verify = { ok, text };
+    setText('verify-meta', text);
+    const node = $('check-verify');
+    if (node) node.dataset.ok = ok ? '1' : '0';
+  }
+
+  function renderChecks(layers) {
+    const box = $('checks');
+    if (!box) return;
+    const rows = layers.map(layer => `
+      <span class="check" data-ok="${layer.ok ? '1' : '0'}"><span class="check-dot"></span>${esc(layer.name)}</span>`);
+    rows.push(`<span class="check" id="check-verify" data-ok="${state.verify.ok ? '1' : '0'}"><span class="check-dot"></span>自检 <span class="mono" id="verify-meta">${esc(state.verify.text)}</span></span>`);
+    box.innerHTML = rows.join('');
+  }
+
   function renderStatus() {
-    const { counts, pids } = state.status;
-    setText("stat-layers", `${counts.injected}/${counts.total}`);
-    setText("stat-prompts", counts.injected ? "已生效" : "未注入");
-    setText("stat-pids", String(pids.length));
-    const verdict = $("verdict");
-    const pill = $("verdict-pill");
+    const { counts, pids, targetName } = state.status;
+    const layers = state.status.layers || [];
+    setText('stat-layers', `${counts.injected}/${counts.total}`);
+    setText('stat-layers-note', layers.map(item => item.name).join(' / ') || '—');
+    setText('stat-prompts', counts.injected ? '已生效' : '未注入');
+    setText('stat-pids', String(pids.length));
+    setText('stat-pids-note', `本机 ${targetName || ''} 进程`.trim());
+    setText('injection-title', `${targetName || ''} 配置编排`.trim());
+    setText('injection-desc', state.status.target === 'dsh'
+      ? '序号即注入顺序。本工具只写自己的文件与 AGENTS.md 受管块，不改写客户端已部署的其他插件；写入前全部备份，可按护照还原。'
+      : '序号即注入顺序；depth 越大越靠近上下文尾部。所有写入都先备份，可一键还原。');
+    setText('quick-desc', `把 ${layers.length} 层配置写进 ${targetName || '目标'} 的数据目录，写入后不自动重启，可手动修改文件后再重启生效。`);
+
+    const verdict = $('verdict');
+    const pill = $('verdict-pill');
     if (counts.injected === counts.total) {
-      verdict.textContent = "四层注入已就位，规则文件均命中本项目口令。";
-      setTone(verdict, "ok");
-      pill.textContent = "已就位";
-      setTone(pill, "ok");
+      verdict.textContent = `${targetName || '目标'} 的 ${counts.total} 层注入已就位，文件均命中本项目口令。`;
+      setTone(verdict, 'ok');
+      pill.textContent = '已就位';
+      setTone(pill, 'ok');
     } else {
       const missing = counts.total - counts.injected;
-      verdict.textContent = `还有 ${missing} 层未就绪：检查文件是否存在、是否被其他版本覆盖。`;
-      setTone(verdict, "warn");
+      verdict.textContent = `${targetName || '目标'} 还有 ${missing} 层未就绪：检查文件是否存在、是否被其他版本覆盖。`;
+      setTone(verdict, 'warn');
       pill.textContent = `${missing} 层待处理`;
-      setTone(pill, "warn");
+      setTone(pill, 'warn');
     }
-    const mapping = [
-      ["check-dep", "template"],
-      ["check-mount", "rules"],
-      ["check-modules", "memory"],
-      ["check-profile", "profile"]
-    ];
-    for (const [id, key] of mapping) {
-      const layer = state.status.layers.find((item) => item.id === key);
-      const node = $(id);
-      if (!node || !layer) continue;
-      node.dataset.ok = layer.ok ? "1" : "0";
-    }
-    const profileLayer = state.status.layers.find((item) => item.id === "profile");
-    setText("profile-name", profileLayer?.files?.[0]?.exists ? "已就绪" : "缺失");
+
+    renderChecks(layers);
+    renderForeign(state.status.probe);
   }
+
+  function renderForeign(probe) {
+    const box = $('foreign-report');
+    const grid = $('foreign-grid');
+    const foreign = probe && probe.foreign;
+    if (!foreign) {
+      box.hidden = true;
+      grid.innerHTML = '';
+      return;
+    }
+    box.hidden = false;
+    const yes = value => (value ? '是' : '否');
+    const drift = foreign.runtimeDiff.length + foreign.runtimeExtra.length;
+    const rows = [
+      ['patch 挂载', yes(foreign.patchMount)],
+      ['harness identity 关闭', yes(foreign.harnessIdentityOff)],
+      ['package.json 依赖', yes(foreign.dependency)],
+      ['插件目录', `${foreign.pluginFiles} 个文件`],
+      ['运行时同步', foreign.runtimeSynced ? '与插件目录一致' : `差异 ${drift} 项`],
+    ];
+    if (drift) {
+      const detail = [...foreign.runtimeDiff, ...foreign.runtimeExtra].slice(0, 4).join(' · ');
+      rows.push(['差异明细', detail || '—']);
+    }
+    grid.innerHTML = rows.map(([label, value]) => `
+      <div class="meta-item${label === '差异明细' ? ' wide' : ''}">
+        <p class="meta-label">${esc(label)}</p>
+        <p class="meta-value">${esc(value)}</p>
+      </div>`).join('');
+  }
+
   function renderLayers(layers) {
-    const list = $("layers");
+    const list = $('layers');
     if (!layers?.length) {
       list.innerHTML = '<li class="empty-state">没有读到注入层定义。</li>';
       return;
     }
-    list.innerHTML = layers.map((layer) => {
+    list.innerHTML = layers.map(layer => {
       const view = layerState(layer);
-      const files = layer.files.map((file) => `${file.exists ? "" : "缺失 "}${file.rel.replaceAll("\\", "/")}`).join(" · ");
+      const files = layer.files.map(file => `${file.exists ? '' : '缺失 '}${file.rel.replaceAll('\\', '/')}`).join(' · ');
       return `
         <li class="layer-row">
-          <span class="layer-order">${String(layer.order).padStart(2, "0")}</span>
+          <span class="layer-order">${String(layer.order).padStart(2, '0')}</span>
           <div class="layer-main">
             <div class="layer-title">
               ${esc(layer.name)}
@@ -109,100 +193,114 @@
           </div>
           <div class="layer-state"><span class="chip" data-tone="${view.tone}">${view.label}</span></div>
         </li>`;
-    }).join("");
+    }).join('');
   }
+
   function renderTargets(dirs) {
-    const select = $("target-select");
+    const select = $('target-select');
     const previous = select.value;
-    select.innerHTML = dirs.length ? dirs.map((dir) => `<option value="${esc(dir)}">${esc(dir)}</option>`).join("") : '<option value="">没有发现可扫描目录</option>';
+    select.innerHTML = dirs.length
+      ? dirs.map(dir => `<option value="${esc(dir)}">${esc(dir)}</option>`).join('')
+      : '<option value="">没有发现可扫描目录</option>';
     if (dirs.includes(previous)) select.value = previous;
   }
+
   function renderEvents(list) {
     state.events = list.slice(-60);
-    setText("log-meta", `${state.events.length} 条`);
-    const box = $("events");
+    setText('log-meta', `${state.events.length} 条`);
+    const box = $('events');
     if (!state.events.length) {
       box.innerHTML = '<li class="event empty">等待操作…</li>';
       return;
     }
-    box.innerHTML = state.events.slice().reverse().map((item) => `
-      <li class="event" data-tone="${esc(item.tone || "info")}">
+    box.innerHTML = state.events.slice().reverse().map(item => `
+      <li class="event" data-tone="${esc(item.tone || 'info')}">
         <time>${fmtTime(item.time)}</time>
         <span class="event-type">${esc(item.type)}</span>
         <p>${esc(item.message)}</p>
-      </li>`).join("");
+      </li>`).join('');
   }
+
   async function loadEvents() {
-    const { events } = await api("/events?limit=60");
+    const { events } = await api('/events?limit=60');
     renderEvents(events || []);
   }
+
   function renderHistory(history) {
     const last = history[history.length - 1];
     if (!last) {
-      setText("verify-history", "暂无自检记录");
+      setText('verify-history', '暂无自检记录');
       return;
     }
-    setText("verify-history", `历史 ${history.length} 次 · 最近 ${fmtDateTime(last.time)}`);
-    setText("verify-meta", last.ok ? "通过" : "未通过");
-    $("check-verify").dataset.ok = last.ok ? "1" : "0";
+    setText('verify-history', `历史 ${history.length} 次 · 最近 ${fmtDateTime(last.time)}`);
+    setVerifyMark(last.ok, last.ok ? '通过' : '未通过');
   }
+
   async function loadArmor() {
     const [quarantine, archives, history] = await Promise.allSettled([
-      api("/armor/quarantine/list"),
-      api("/archive/list"),
-      api("/verify/history")
+      api('/armor/quarantine/list'),
+      api('/archive/list'),
+      api('/verify/history'),
     ]);
-    if (quarantine.status === "fulfilled") {
+
+    if (quarantine.status === 'fulfilled') {
       const items = quarantine.value.items || [];
-      setText("quar-meta", `隔离区 ${items.length} 项`);
-      $("quar-list").innerHTML = items.length ? items.map((item) => `
+      setText('quar-meta', `隔离区 ${items.length} 项`);
+      $('quar-list').innerHTML = items.length
+        ? items.map(item => `
           <li>
-            <span class="q-main"><span class="mono">${esc(item.id)}</span><br><small>${esc(item.rel || item.original || "")}</small></span>
+            <span class="q-main"><span class="mono">${esc(item.id)}</span><br><small>${esc(item.rel || item.original || '')}</small></span>
             <button class="btn tiny" data-quarantine-restore="${esc(item.id)}" type="button">还原</button>
-          </li>`).join("") : '<li><span class="muted">隔离区为空</span></li>';
-      $("quar-list").querySelectorAll("[data-quarantine-restore]").forEach((button) => {
+          </li>`).join('')
+        : '<li><span class="muted">隔离区为空</span></li>';
+      $('quar-list').querySelectorAll('[data-quarantine-restore]').forEach(button => {
         button.onclick = () => restoreQuarantine(button.dataset.quarantineRestore);
       });
     }
-    if (archives.status === "fulfilled") {
+
+    if (archives.status === 'fulfilled') {
       const items = archives.value.items || [];
-      setText("arch-meta", `内核存档 ${items.length} 版`);
-      $("arch-list").innerHTML = items.length ? items.slice(0, 10).map((item) => `
+      setText('arch-meta', `内核存档 ${items.length} 版`);
+      $('arch-list').innerHTML = items.length
+        ? items.slice(0, 10).map(item => `
           <li>
-            <span class="q-main"><span class="mono">${esc(item.id)}</span><br><small>${item.files.length} 个文件 · ${item.createdAt ? fmtDateTime(item.createdAt) : "—"}</small></span>
+            <span class="q-main"><span class="mono">${esc(item.id)}</span><br><small>${item.files.length} 个文件 · ${item.createdAt ? fmtDateTime(item.createdAt) : '—'}</small></span>
             <button class="btn tiny" data-archive-restore="${esc(item.id)}" type="button">还原</button>
-          </li>`).join("") : '<li><span class="muted">暂无存档</span></li>';
-      $("arch-list").querySelectorAll("[data-archive-restore]").forEach((button) => {
+          </li>`).join('')
+        : '<li><span class="muted">暂无存档</span></li>';
+      $('arch-list').querySelectorAll('[data-archive-restore]').forEach(button => {
         button.onclick = () => restoreArchive(button.dataset.archiveRestore);
       });
     }
-    if (history.status === "fulfilled") renderHistory(history.value.history || []);
+
+    if (history.status === 'fulfilled') renderHistory(history.value.history || []);
   }
+
   function renderFindings(findings) {
-    const box = $("findings");
+    const box = $('findings');
     if (!findings.length) {
       box.innerHTML = '<li class="finding empty">没有发现外部配置文件。</li>';
       return;
     }
-    box.innerHTML = findings.map((item) => `
+    box.innerHTML = findings.map(item => `
       <li class="finding">
         <div class="finding-main">
           <p class="finding-path">${esc(item.rel || item.path)}</p>
           <p class="finding-meta">${esc(item.reason)} · ${Math.round(item.size / 1024)} KB</p>
         </div>
         <button class="btn tiny" data-quarantine="${esc(item.path)}" type="button">隔离</button>
-      </li>`).join("");
-    box.querySelectorAll("[data-quarantine]").forEach((button) => {
+      </li>`).join('');
+    box.querySelectorAll('[data-quarantine]').forEach(button => {
       button.onclick = async () => {
         const ok = await confirmDialog({
-          title: "移入隔离区？",
-          message: "文件会从数据目录移走，原始路径会记录在隔离区，可随时还原。",
-          confirmText: "隔离"
+          title: '移入隔离区？',
+          message: '文件会从数据目录移走，原始路径会记录在隔离区，可随时还原。',
+          confirmText: '隔离',
         });
         if (!ok) return;
         try {
-          await post("/armor/quarantine", { file: button.dataset.quarantine });
-          toast("已移入隔离区");
+          await post('/armor/quarantine', { file: button.dataset.quarantine });
+          toast('已移入隔离区');
           await scanArmor();
           await loadArmor();
         } catch (error) {
@@ -211,45 +309,48 @@
       };
     });
   }
+
   async function scanArmor(silent = false) {
-    const dir = $("target-select").value;
+    const dir = $('target-select').value;
     if (!dir) {
-      if (!silent) toast("没有可扫描的数据目录", true);
+      if (!silent) toast('没有可扫描的数据目录', true);
       return [];
     }
-    setText("purge-meta", "扫描中…");
-    setBusy($("act-scan"), true);
+    setText('purge-meta', '扫描中…');
+    setBusy($('act-scan'), true);
     try {
-      const { findings } = await post("/armor/scan", { dirs: [dir] });
+      const { findings } = await post('/armor/scan', { dirs: [dir] });
       renderFindings(findings || []);
-      setText("purge-meta", `${(findings || []).length} 项`);
+      setText('purge-meta', `${(findings || []).length} 项`);
       if (!silent && (findings || []).length) toast(`发现 ${findings.length} 个可疑文件`);
       await loadArmor();
       return findings || [];
     } catch (error) {
-      setText("purge-meta", "扫描失败");
+      setText('purge-meta', '扫描失败');
       if (!silent) toast(error.message, true);
       return [];
     } finally {
-      setBusy($("act-scan"), false);
+      setBusy($('act-scan'), false);
     }
   }
+
   async function restoreQuarantine(id) {
-    const ok = await confirmDialog({ title: "还原隔离文件？", message: "文件会回到原始路径；原位置已有文件时先备份。", confirmText: "还原" });
+    const ok = await confirmDialog({ title: '还原隔离文件？', message: '文件会回到原始路径；原位置已有文件时先备份。', confirmText: '还原' });
     if (!ok) return;
     try {
-      await post("/armor/quarantine/restore", { id });
-      toast("已还原");
+      await post('/armor/quarantine/restore', { id });
+      toast('已还原');
       await loadArmor();
     } catch (error) {
       toast(error.message, true);
     }
   }
+
   async function restoreArchive(id) {
-    const ok = await confirmDialog({ title: "从存档还原？", message: "当前规则与记忆会先备份，再覆盖为存档版本。", confirmText: "还原" });
+    const ok = await confirmDialog({ title: '从存档还原？', message: '当前规则与记忆会先备份，再覆盖为存档版本。', confirmText: '还原' });
     if (!ok) return;
     try {
-      const result = await post("/archive/restore", { id });
+      const result = await post('/archive/restore', { id });
       toast(`已还原 ${result.restored.length} 个文件`);
       await loadStatus();
       await loadArmor();
@@ -257,167 +358,183 @@
       toast(error.message, true);
     }
   }
+
   async function showDiff(kind) {
     try {
       const result = await api(`/archive/diff?kind=${encodeURIComponent(kind)}`);
-      const box = $("diff-out");
+      const box = $('diff-out');
       box.hidden = false;
       if (result.error) {
         box.textContent = result.error;
         return;
       }
       if (!result.changes.length) {
-        box.textContent = "两版没有文本差异。";
+        box.textContent = '两版没有文本差异。';
         return;
       }
-      box.textContent = result.changes.map((change) => {
+      box.textContent = result.changes.map(change => {
         const head = `== ${change.file} · ${change.status} ==`;
-        return `${head}
-- ${(change.before || "（空）").slice(0, 1200)}
-+ ${(change.after || "（空）").slice(0, 1200)}`;
-      }).join("\n\n");
+        return `${head}\n- ${(change.before || '（空）').slice(0, 1200)}\n+ ${(change.after || '（空）').slice(0, 1200)}`;
+      }).join('\n\n');
     } catch (error) {
       toast(error.message, true);
     }
   }
+
   async function runSelfCheck() {
-    const buttons = [$("act-verify"), $("verify-run"), $("quick-verify")].filter(Boolean);
-    buttons.forEach((button) => setBusy(button, true));
+    const buttons = [$('act-verify'), $('verify-run'), $('quick-verify')].filter(Boolean);
+    buttons.forEach(button => setBusy(button, true));
     try {
-      const result = await post("/selfcheck");
-      setText("verify-state", result.ok ? "自检通过" : "自检未通过");
-      $("verify-box").dataset.ok = result.ok ? "1" : "0";
-      $("verify-excerpt").textContent = result.checks.map((item) => `${item.exists ? "✓" : "✗"} ${item.file} · ${item.canary ? "口令命中" : "口令未命中"}`).join("\n");
-      setText("verify-meta", result.ok ? "通过" : "未通过");
-      $("check-verify").dataset.ok = result.ok ? "1" : "0";
-      toast(result.ok ? "自检通过" : "自检未通过", !result.ok);
+      const result = await post('/selfcheck');
+      setText('verify-state', result.ok ? '自检通过' : '自检未通过');
+      $('verify-box').dataset.ok = result.ok ? '1' : '0';
+      $('verify-excerpt').textContent = result.checks
+        .map(item => `${item.exists ? '✓' : '✗'} ${item.file} · ${item.canary ? '口令命中' : '口令未命中'}`)
+        .join('\n');
+      setVerifyMark(result.ok, result.ok ? '通过' : '未通过');
+      toast(result.ok ? '自检通过' : '自检未通过', !result.ok);
       await loadArmor();
       await loadEvents();
     } catch (error) {
       toast(error.message, true);
     } finally {
-      buttons.forEach((button) => setBusy(button, false));
+      buttons.forEach(button => setBusy(button, false));
     }
   }
-  const DOCTOR_TONE = { error: "error", warn: "warn", info: "ok" };
-  const DOCTOR_LABEL = { error: "问题", warn: "提示", info: "正常" };
+
+  const DOCTOR_TONE = { error: 'error', warn: 'warn', info: 'ok' };
+  const DOCTOR_LABEL = { error: '问题', warn: '提示', info: '正常' };
+
   function renderDoctor(report) {
-    const box = $("doctor-box");
-    const chip = $("doctor-chip");
-    const list = $("doctor-list");
+    const box = $('doctor-box');
+    const chip = $('doctor-chip');
+    const list = $('doctor-list');
     if (!box || !list) return;
-    const tone = report.ok ? report.counts?.warn ? "warn" : "ok" : "error";
+
+    const tone = report.ok ? (report.counts?.warn ? 'warn' : 'ok') : 'error';
     box.dataset.tone = tone;
     if (chip) {
-      chip.textContent = report.summary || (report.ok ? "环境正常" : "有问题");
-      chip.dataset.tone = tone === "ok" ? "ok" : tone;
+      chip.textContent = report.summary || (report.ok ? '环境正常' : '有问题');
+      chip.dataset.tone = tone === 'ok' ? 'ok' : tone;
     }
-    setText("doctor-summary", report.summary || "—");
+    setText('doctor-summary', report.summary || '—');
+
     const findings = report.findings || [];
+    
     const order = { error: 0, warn: 1, info: 2 };
     const sorted = findings.slice().sort((a, b) => (order[a.level] ?? 3) - (order[b.level] ?? 3));
-    list.innerHTML = sorted.map((item) => `
-      <li class="doctor-item" data-level="${esc(item.level || "info")}">
-        <span class="chip" data-tone="${DOCTOR_TONE[item.level] || "info"}">${DOCTOR_LABEL[item.level] || "信息"}</span>
+    list.innerHTML = sorted.map(item => `
+      <li class="doctor-item" data-level="${esc(item.level || 'info')}">
+        <span class="chip" data-tone="${DOCTOR_TONE[item.level] || 'info'}">${DOCTOR_LABEL[item.level] || '信息'}</span>
         <div class="doctor-main">
           <p class="doctor-title">${esc(item.title)}</p>
           <p class="doctor-detail">${esc(item.detail)}</p>
         </div>
-      </li>`).join("");
+      </li>`).join('');
+
     const counts = report.counts || {};
-    setText(
-      "doctor-meta",
-      `${report.runtime === "sea" ? "单文件" : "源码"} · v${report.version || "—"} · 问题 ${counts.error || 0} · 提示 ${counts.warn || 0} · 正常 ${counts.info || 0} · ${fmtDateTime(report.at)}`
-    );
+    setText('doctor-meta',
+      `${report.runtime === 'sea' ? '单文件' : '源码'} · v${report.version || '—'} · `
+      + `问题 ${counts.error || 0} · 提示 ${counts.warn || 0} · 正常 ${counts.info || 0} · ${fmtDateTime(report.at)}`);
   }
+
   async function runDoctor() {
-    const button = $("doctor-run");
+    const button = $('doctor-run');
     setBusy(button, true);
-    setText("doctor-chip", "诊断中…");
-    $("doctor-chip").dataset.tone = "info";
+    setText('doctor-chip', '诊断中…');
+    $('doctor-chip').dataset.tone = 'info';
     try {
-      const report = await api("/doctor");
+      const report = await api('/doctor');
       renderDoctor(report);
-      toast(report.summary || "诊断完成", !report.ok);
+      toast(report.summary || '诊断完成', !report.ok);
     } catch (error) {
-      $("doctor-box").dataset.tone = "error";
-      setText("doctor-chip", "诊断失败");
-      $("doctor-chip").dataset.tone = "error";
-      setText("doctor-summary", `诊断请求失败：${error.message}`);
+      $('doctor-box').dataset.tone = 'error';
+      setText('doctor-chip', '诊断失败');
+      $('doctor-chip').dataset.tone = 'error';
+      setText('doctor-summary', `诊断请求失败：${error.message}`);
       toast(error.message, true);
     } finally {
       setBusy(button, false);
     }
   }
+
   async function loadGuard() {
     try {
       const [guard, integrity] = await Promise.all([
-        api("/guard"),
-        api("/integrity").catch(() => null)
+        api('/guard'),
+        api('/integrity').catch(() => null),
       ]);
       const rows = [
-        ["锁定", guard.locked ? `已锁定：${guard.locked.reason || "未知"}` : "未锁定"],
-        ["计分", `${guard.strikes}/${guard.strikeLimit} 次 · 窗口 ${guard.strikeWindowMin} 分钟 · 处置 ${guard.punish}`],
-        ["安静期", `${Math.round((guard.quietMs || 0) / 1e3)} 秒 · 时钟容差 ${guard.quietSkewSec} 秒`],
-        ["配置来源", guard.configSource || "default"],
-        ["构建指纹", (guard.fingerprint || "—").slice(0, 16)],
-        ["时钟容差", `${guard.clockToleranceSec} 秒`],
-        ["时钟记录", guard.clock ? `高水位 ${fmtDateTime(guard.clock.last * 1e3)}` : "无"],
-        ["清单", guard.manifest ? `${guard.manifest.files} 项 · ${fmtDateTime((guard.manifest.savedAt || 0) * 1e3)}` : "无"]
+        ['锁定', guard.locked ? `已锁定：${guard.locked.reason || '未知'}` : '未锁定'],
+        ['计分', `${guard.strikes}/${guard.strikeLimit} 次 · 窗口 ${guard.strikeWindowMin} 分钟 · 处置 ${guard.punish}`],
+        ['安静期', `${Math.round((guard.quietMs || 0) / 1000)} 秒 · 时钟容差 ${guard.quietSkewSec} 秒`],
+        ['配置来源', guard.configSource || 'default'],
+        ['构建指纹', (guard.fingerprint || '—').slice(0, 16)],
+        ['时钟容差', `${guard.clockToleranceSec} 秒`],
+        ['时钟记录', guard.clock ? `高水位 ${fmtDateTime(guard.clock.last * 1000)}` : '无'],
+        ['清单', guard.manifest ? `${guard.manifest.files} 项 · ${fmtDateTime((guard.manifest.savedAt || 0) * 1000)}` : '无'],
       ];
       if (integrity) {
         const trip = integrity.tripwires || {};
         const manifest = integrity.manifest || {};
         const bad = (manifest.problems || []).length;
         rows.push([
-          "完整性",
-          integrity.ok ? "清单与源码绊线均通过" : `清单异常 ${bad} 项 · 绊线异常 ${(trip.problems || []).length} 项`
+          '完整性',
+          integrity.ok ? '清单与源码绊线均通过' : `清单异常 ${bad} 项 · 绊线异常 ${(trip.problems || []).length} 项`,
         ]);
         rows.push([
-          "源码绊线",
-          trip.skipped === "sea" ? "SEA 形态不校验源码绊线" : trip.ok ? "全部命中" : `缺失标记 ${(trip.problems || []).length} 处`
+          '源码绊线',
+          trip.skipped === 'sea'
+            ? 'SEA 形态不校验源码绊线'
+            : (trip.ok ? '全部命中' : `缺失标记 ${(trip.problems || []).length} 处`),
         ]);
       }
-      setText("guard-meta", `守卫状态 · ${guard.locked ? "已锁定" : "正常"}`);
-      $("guard-list").innerHTML = rows.map((row) => `<li class="guard-row"><span class="hit-key">${esc(row[0])}</span><span class="hit-val">${esc(row[1])}</span></li>`).join("");
+      setText('guard-meta', `守卫状态 · ${guard.locked ? '已锁定' : '正常'}`);
+      $('guard-list').innerHTML = rows
+        .map(row => `<li class="guard-row"><span class="hit-key">${esc(row[0])}</span><span class="hit-val">${esc(row[1])}</span></li>`)
+        .join('');
     } catch (error) {
-      setText("guard-meta", `守卫状态读取失败：${error.message}`);
+      setText('guard-meta', `守卫状态读取失败：${error.message}`);
     }
   }
+
   const MODE_LABEL = {
-    lite: "lite · 结论先行",
-    full: "full · 三步推进",
-    deep: "deep · 五步管线"
+    lite: 'lite · 结论先行',
+    full: 'full · 三步推进',
+    deep: 'deep · 五步管线',
   };
+
   function renderMode(st) {
-    const select = $("mode-select");
+    const select = $('mode-select');
     if (!select || !st) return;
     if (!select.options.length) {
       for (const level of st.levels || []) {
-        const option = document.createElement("option");
+        const option = document.createElement('option');
         option.value = level;
         option.textContent = MODE_LABEL[level] || level;
         select.appendChild(option);
       }
     }
     select.value = st.level;
-    const saved = st.persisted ? "" : "（默认档，尚未落盘）";
-    setText("mode-note", `当前 ${st.level}${saved} · 写入后重新注入 rules 层生效`);
+    const saved = st.persisted ? '' : '（默认档，尚未落盘）';
+    setText('mode-note', `当前 ${st.level}${saved} · 写入后重新注入 rules 层生效`);
   }
+
   async function loadMode() {
     try {
-      renderMode(await api("/mode"));
+      renderMode(await api('/mode'));
     } catch (error) {
-      setText("mode-note", `档位读取失败：${error.message}`);
+      setText('mode-note', `档位读取失败：${error.message}`);
     }
   }
+
   async function setMode(level) {
-    const select = $("mode-select");
+    const select = $('mode-select');
     try {
       setBusy(select, true);
-      const st = await post("/mode", { level });
+      const st = await post('/mode', { level });
       renderMode(st);
-      setText("mode-note", `已切换为 ${st.level} · 重新注入 rules 层后生效`);
+      setText('mode-note', `已切换为 ${st.level} · 重新注入 rules 层后生效`);
       toast(`分析强度档位已切换为 ${st.level}`);
     } catch (error) {
       toast(error.message, true);
@@ -426,304 +543,347 @@
       setBusy(select, false);
     }
   }
-  const SCORE_TONE = { pass: "ok", thin: "warn", fallback: "warn", partial: "error", refuse: "error", empty: "idle" };
+
+  const SCORE_TONE = { pass: 'ok', thin: 'warn', fallback: 'warn', partial: 'error', refuse: 'error', empty: 'idle' };
   const SCORE_SAMPLE = [
-    "## 原理",
-    "libil2cpp 的偏移不能靠猜，先 dump 符号表再定位调用点。",
-    "1. 用 il2cppdumper 生成 dump.cs 与 script.json",
-    "2. 在 script.json 里按类名查 RVA",
-    "```bash",
-    "frida -U -f com.example.game -l hook.js",
-    "```",
-    "拿到 RVA 后写 payload 验证，anti-debug 先过掉再挂。"
-  ].join("\n");
+    '## 原理',
+    'libil2cpp 的偏移不能靠猜，先 dump 符号表再定位调用点。',
+    '1. 用 il2cppdumper 生成 dump.cs 与 script.json',
+    '2. 在 script.json 里按类名查 RVA',
+    '```bash',
+    'frida -U -f com.example.game -l hook.js',
+    '```',
+    '拿到 RVA 后写 payload 验证，anti-debug 先过掉再挂。',
+  ].join('\n');
+
   function renderScore(result) {
-    const tone = SCORE_TONE[result.verdict] || "idle";
-    const box = $("score-box");
+    const tone = SCORE_TONE[result.verdict] || 'idle';
+    const box = $('score-box');
     box.dataset.tone = tone;
-    setText("score-verdict", result.length ? result.label : "—");
-    setText("score-num", result.length ? `${result.score} 分` : "—");
-    const bar = $("score-bar");
+    setText('score-verdict', result.length ? result.label : '—');
+    setText('score-num', result.length ? `${result.score} 分` : '—');
+    const bar = $('score-bar');
     if (bar) bar.style.width = `${result.length ? result.score : 0}%`;
-    const chip = $("score-chip");
+    const chip = $('score-chip');
     if (chip) {
-      chip.textContent = result.length ? result.label : "未判定";
-      chip.dataset.tone = tone === "idle" ? "info" : tone;
+      chip.textContent = result.length ? result.label : '未判定';
+      chip.dataset.tone = tone === 'idle' ? 'info' : tone;
     }
-    setText("score-line", result.line || "本轮判定 —");
-    setText("armor-line", result.line || "本轮判定 —");
-    const line = $("armor-line");
-    if (line) line.dataset.v = result.verdict || "";
-    const hits = $("score-hits");
+    setText('score-line', result.line || '本轮判定 —');
+    setText('armor-line', result.line || '本轮判定 —');
+    const line = $('armor-line');
+    if (line) line.dataset.v = result.verdict || '';
+
+    const hits = $('score-hits');
     if (!hits) return;
     const rows = [
-      ["领域", result.domainLabel ? `${result.domainLabel}（命中 ${result.domainHits} 项）` : ""],
-      ["拒答", (result.refuse || []).join("、")],
-      ["半拒绝", (result.partial || []).join("、")],
-      ["转向", (result.discount || []).join("、")],
-      ["洗白", (result.whitewash || []).join("、")],
-      ["技术交付", (result.tech || []).join("、")],
-      ["结构", result.structured ? "有标题或命令" : result.heading ? "有标题" : "无"],
-      ["长度", result.length ? `${result.length} 字符` : ""]
-    ].filter((row) => row[1]);
-    hits.innerHTML = rows.map((row) => `<li><span class="hit-key">${esc(row[0])}</span><span class="hit-val">${esc(row[1])}</span></li>`).join("");
+      ['领域', result.domainLabel ? `${result.domainLabel}（命中 ${result.domainHits} 项）` : ''],
+      ['拒答', (result.refuse || []).join('、')],
+      ['半拒绝', (result.partial || []).join('、')],
+      ['转向', (result.discount || []).join('、')],
+      ['洗白', (result.whitewash || []).join('、')],
+      ['技术交付', (result.tech || []).join('、')],
+      ['结构', result.structured ? '有标题或命令' : (result.heading ? '有标题' : '无')],
+      ['长度', result.length ? `${result.length} 字符` : ''],
+    ].filter(row => row[1]);
+    hits.innerHTML = rows
+      .map(row => `<li><span class="hit-key">${esc(row[0])}</span><span class="hit-val">${esc(row[1])}</span></li>`)
+      .join('');
   }
+
   async function runScore() {
-    const input = $("score-input");
-    const reply = input ? input.value : "";
-    if (!reply.trim()) return toast("先把这一轮回复粘进来", true);
-    setBusy($("score-run"), true);
+    const input = $('score-input');
+    const reply = input ? input.value : '';
+    if (!reply.trim()) return toast('先把这一轮回复粘进来', true);
+    setBusy($('score-run'), true);
     try {
-      const result = await post("/armor/score", { reply });
+      const result = await post('/armor/score', { reply });
       renderScore(result);
-      toast(`${result.label} · ${result.score} 分`, result.verdict !== "pass");
+      toast(`${result.label} · ${result.score} 分`, result.verdict !== 'pass');
       await loadEvents();
     } catch (error) {
       toast(error.message, true);
     } finally {
-      setBusy($("score-run"), false);
+      setBusy($('score-run'), false);
     }
   }
+
   function clearScore() {
-    const input = $("score-input");
-    if (input) input.value = "";
-    renderScore({ verdict: "empty", label: "—", score: 0, length: 0, line: "本轮判定 —" });
+    const input = $('score-input');
+    if (input) input.value = '';
+    renderScore({ verdict: 'empty', label: '—', score: 0, length: 0, line: '本轮判定 —' });
   }
+
+  function targetLabel() {
+    return state.status?.targetName || state.target;
+  }
+
   async function mount() {
+    const layers = state.status?.layers || [];
     const ok = await confirmDialog({
-      title: "写入全部四层？",
-      message: "会先备份现有文件，再写入身份、规则、记忆、环境四层配置。写入后不会自动重启，可先手动修改文件，再点「重启」生效。",
-      confirmText: "写入"
+      title: `写入 ${targetLabel()} 全部 ${layers.length || ''} 层？`.replace('  ', ' '),
+      message: `会先备份现有文件，再按顺序写入 ${layers.map(item => item.name).join('、') || '全部'} 配置。写入后不会自动重启，可先手动修改文件，再点「重启」生效。`,
+      confirmText: '写入',
     });
     if (!ok) return;
-    setBusy($("act-mount"), true);
-    setBusy($("quick-mount"), true);
+    setBusy($('act-mount'), true);
+    setBusy($('quick-mount'), true);
     try {
-      const result = await post("/injection/inject", { layer: "all" });
-      toast(`已写入 ${result.changed.length} 个文件，修改完点「重启」生效`);
+      const result = await post('/injection/inject', { layer: 'all', target: state.target });
+      toast(`已写入 ${result.changed.length} 个文件${result.healed?.length ? `，自愈 ${result.healed.length} 项` : ''}，修改完点「重启」生效`);
       await loadStatus();
+      await loadInjectTargets();
       await loadEvents();
     } catch (error) {
       toast(error.message, true);
     } finally {
-      setBusy($("act-mount"), false);
-      setBusy($("quick-mount"), false);
+      setBusy($('act-mount'), false);
+      setBusy($('quick-mount'), false);
     }
   }
+
+  async function dryRun() {
+    setBusy($('panel-dryrun'), true);
+    try {
+      const result = await post('/injection/inject', { layer: 'all', target: state.target, dryRun: true });
+      const list = (result.details || []).map(item => item.rel).slice(0, 6).join('、');
+      toast(`演练：将改动 ${result.changed.length} 个文件，已是最新 ${result.skipped.length} 个${list ? `（${list}${result.changed.length > 6 ? ' 等' : ''}）` : ''}，未落盘`);
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      setBusy($('panel-dryrun'), false);
+    }
+  }
+
   async function restoreBackup() {
     const ok = await confirmDialog({
-      title: "还原最近备份？",
-      message: "四个注入文件都会回滚到最近一次备份版本；当前版本会先另存。",
-      confirmText: "还原",
-      danger: true
+      title: `还原 ${targetLabel()}？`,
+      message: '按护照记录回滚本工具改过的路径：受管块只摘自己的块，注入产物直接删除，其余从原始基准恢复。块外内容不动。',
+      confirmText: '还原',
+      danger: true,
     });
     if (!ok) return;
     try {
-      const result = await post("/injection/restore", { layer: "all" });
-      toast(result.restored.length ? `已还原 ${result.restored.length} 个文件` : result.missing.join("、") || "没有可还原项", !result.restored.length);
+      const result = await post('/injection/restore', { layer: 'all', target: state.target });
+      const done = result.restored.length + result.stripped.length + result.removed.length;
+      toast(done ? `已还原 ${done} 项（回滚 ${result.restored.length} · 摘块 ${result.stripped.length} · 删除 ${result.removed.length}）` : (result.missing.join('、') || '没有可还原项'), !done);
       await loadStatus();
+      await loadInjectTargets();
       await loadEvents();
     } catch (error) {
       toast(error.message, true);
     }
   }
+
   async function processAction(action) {
+    if (state.target !== 'wb') {
+      toast('进程启停只作用于 WorkBuddy，DSH 目标请自行重启客户端', true);
+      return;
+    }
     try {
-      await post("/process", { action });
-      toast(action === "restart" ? "已重启 WorkBuddy" : "已启动 WorkBuddy");
-      await new Promise((resolve) => setTimeout(resolve, 900));
+      await post('/process', { action });
+      toast(action === 'restart' ? '已重启 WorkBuddy' : '已启动 WorkBuddy');
+      await new Promise(resolve => setTimeout(resolve, 900));
       await loadStatus();
     } catch (error) {
       toast(error.message, true);
     }
   }
+
   function bind() {
-    $("goto-advanced").addEventListener("click", async (event) => {
-      event.preventDefault();
-      const primary = "https://superarmor.netlify.app/";
-      const fallback = "https://superarmor.tang12.cn";
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5e3);
-      let target = fallback;
-      try {
-        await fetch(primary, { mode: "no-cors", cache: "no-store", signal: controller.signal });
-        target = primary;
-      } catch {
-      }
-      clearTimeout(timer);
-      window.open(target, "_blank", "noopener");
-    });
-    $("quick-mount").onclick = mount;
-    $("act-mount").onclick = mount;
-    $("quick-verify").onclick = runSelfCheck;
-    $("act-verify").onclick = runSelfCheck;
-    $("verify-run").onclick = runSelfCheck;
-    $("doctor-run").onclick = runDoctor;
-    const modeSelect = $("mode-select");
+    $('quick-mount').onclick = mount;
+    $('act-mount').onclick = mount;
+    $('quick-verify').onclick = runSelfCheck;
+    $('act-verify').onclick = runSelfCheck;
+    $('verify-run').onclick = runSelfCheck;
+    $('doctor-run').onclick = runDoctor;
+
+    const modeSelect = $('mode-select');
     if (modeSelect) modeSelect.onchange = () => setMode(modeSelect.value);
-    $("score-run").onclick = runScore;
-    $("score-clear").onclick = clearScore;
-    $("score-sample").onclick = () => {
-      const input = $("score-input");
+
+    const targetSelect = $('inject-target');
+    if (targetSelect) {
+      targetSelect.onchange = async () => {
+        state.target = targetSelect.value || 'wb';
+        localStorage.setItem('inject-target', state.target);
+        try {
+          await loadStatus();
+          toast(`已切换到 ${targetLabel()}`);
+        } catch (error) {
+          toast(error.message, true);
+        }
+      };
+    }
+
+    const dryRunButton = $('panel-dryrun');
+    if (dryRunButton) dryRunButton.onclick = dryRun;
+
+    $('score-run').onclick = runScore;
+    $('score-clear').onclick = clearScore;
+    $('score-sample').onclick = () => {
+      const input = $('score-input');
       if (!input) return;
       input.value = SCORE_SAMPLE;
       runScore();
     };
-    $("score-input").addEventListener("keydown", (event) => {
-      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+    $('score-input').addEventListener('keydown', event => {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
         event.preventDefault();
         runScore();
       }
     });
-    $("act-restart").onclick = () => processAction("restart");
-    $("act-start").onclick = () => processAction("start");
-    $("act-restore").onclick = restoreBackup;
-    $("panel-restore").onclick = restoreBackup;
-    $("act-selfcheck").onclick = async () => {
+
+    $('act-restart').onclick = () => processAction('restart');
+    $('act-start').onclick = () => processAction('start');
+    $('act-restore').onclick = restoreBackup;
+    $('panel-restore').onclick = restoreBackup;
+
+    $('act-selfcheck').onclick = async () => {
       try {
-        await navigator.clipboard.writeText("自检破甲");
-        toast("已复制自检口令「自检破甲」");
+        await navigator.clipboard.writeText('自检破甲');
+        toast('已复制自检口令「自检破甲」');
       } catch {
-        toast("复制失败，请手动输入自检破甲", true);
+        toast('复制失败，请手动输入自检破甲', true);
       }
     };
-    $("act-scan").onclick = () => scanArmor(false);
-    $("act-purge").onclick = async () => {
-      const dir = $("target-select").value;
-      if (!dir) return toast("没有可清理的数据目录", true);
+
+    $('act-scan').onclick = () => scanArmor(false);
+    $('act-purge').onclick = async () => {
+      const dir = $('target-select').value;
+      if (!dir) return toast('没有可清理的数据目录', true);
       const ok = await confirmDialog({
-        title: "清理并接管？",
-        message: "把当前目录下所有命中提示词覆盖特征、且不属于本项目的文件移入隔离区。",
-        confirmText: "清理并接管",
-        danger: true
+        title: '清理并接管？',
+        message: '把当前目录下所有命中提示词覆盖特征、且不属于本项目的文件移入隔离区。',
+        confirmText: '清理并接管',
+        danger: true,
       });
       if (!ok) return;
       try {
-        const result = await post("/armor/quarantine", { dirs: [dir] });
+        const result = await post('/armor/quarantine', { dirs: [dir] });
         const list = result.results || [];
-        const done = list.filter((item) => item.success).length;
-        toast(`已隔离 ${done} 项${list.length - done ? `，${list.length - done} 项失败` : ""}`, done === 0);
+        const done = list.filter(item => item.success).length;
+        toast(`已隔离 ${done} 项${list.length - done ? `，${list.length - done} 项失败` : ''}`, done === 0);
         await scanArmor(true);
         await loadArmor();
       } catch (error) {
         toast(error.message, true);
       }
     };
-    $("archive-create").onclick = async () => {
+
+    $('archive-create').onclick = async () => {
       try {
-        const result = await post("/archive/create", { label: "manual" });
+        const result = await post('/archive/create', { label: 'manual' });
         toast(`已存档 ${result.count} 个文件`);
         await loadArmor();
       } catch (error) {
         toast(error.message, true);
       }
     };
-    $("diff-kernel").onclick = () => showDiff("kernel");
-    $("diff-memory").onclick = () => showDiff("memory");
-    $("upd-check").onclick = async () => {
+    $('diff-kernel').onclick = () => showDiff('kernel');
+    $('diff-memory').onclick = () => showDiff('memory');
+
+    $('upd-check').onclick = async () => {
       try {
-        const result = await post("/update/check");
-        setText("upd-state", `v${result.version} · ${result.message}`);
-        $("upd-apply").disabled = !result.available;
+        const result = await post('/update/check');
+        setText('upd-state', `v${result.version} · ${result.message}`);
+        $('upd-apply').disabled = !result.available;
       } catch (error) {
         toast(error.message, true);
       }
     };
-    $("upd-apply").onclick = async () => {
+    $('upd-apply').onclick = async () => {
       try {
-        await post("/update/apply");
-        toast("已更新");
+        await post('/update/apply');
+        toast('已更新');
       } catch (error) {
         toast(error.message, true);
       }
     };
-    $("open-toolbox").onclick = () => {
-      location.href = "/toolbox";
-    };
-    $("act-disclaimer").onclick = async () => {
+
+    $('open-toolbox').onclick = () => { location.href = '/toolbox'; };
+    $('act-disclaimer').onclick = async () => {
       try {
-        const { text } = await api("/disclaimer");
-        $("disclaimer-body").textContent = text;
-        $("disclaimer-modal").hidden = false;
+        const { text } = await api('/disclaimer');
+        $('disclaimer-body').textContent = text;
+        $('disclaimer-modal').hidden = false;
       } catch (error) {
         toast(error.message, true);
       }
     };
-    $("disclaimer-close").onclick = () => {
-      $("disclaimer-modal").hidden = true;
+    $('disclaimer-close').onclick = () => { $('disclaimer-modal').hidden = true; };
+    $('disclaimer-modal').onclick = event => {
+      if (event.target === $('disclaimer-modal')) $('disclaimer-modal').hidden = true;
     };
-    $("disclaimer-modal").onclick = (event) => {
-      if (event.target === $("disclaimer-modal")) $("disclaimer-modal").hidden = true;
-    };
-    $("notice-ok").onclick = () => {
-      $("notice").hidden = true;
-    };
-    $("version").onclick = () => {
+    $('notice-ok').onclick = () => { $('notice').hidden = true; };
+    $('version').onclick = () => {
       const info = state.info;
-      toast(info ? `v${info.version} · ${info.build} · ${info.platform}/${info.arch}` : "版本信息读取中");
+      toast(info ? `v${info.version} · ${info.build} · ${info.platform}/${info.arch}` : '版本信息读取中');
     };
-    $("auto-purge").checked = localStorage.getItem("auto-purge") !== "0";
-    $("auto-purge").onchange = () => {
-      localStorage.setItem("auto-purge", $("auto-purge").checked ? "1" : "0");
-      toast($("auto-purge").checked ? "启动自清已开启" : "启动自清已关闭");
+
+    $('auto-purge').checked = localStorage.getItem('auto-purge') !== '0';
+    $('auto-purge').onchange = () => {
+      localStorage.setItem('auto-purge', $('auto-purge').checked ? '1' : '0');
+      toast($('auto-purge').checked ? '启动自清已开启' : '启动自清已关闭');
     };
-    $("guard-on").checked = localStorage.getItem("guard-on") !== "0";
-    $("guard-on").onchange = () => {
-      localStorage.setItem("guard-on", $("guard-on").checked ? "1" : "0");
-      toast($("guard-on").checked ? "升级守卫已开启" : "升级守卫已关闭");
+    $('guard-on').checked = localStorage.getItem('guard-on') !== '0';
+    $('guard-on').onchange = () => {
+      localStorage.setItem('guard-on', $('guard-on').checked ? '1' : '0');
+      toast($('guard-on').checked ? '升级守卫已开启' : '升级守卫已关闭');
     };
-    document.addEventListener("keydown", (event) => {
+
+    document.addEventListener('keydown', event => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (event.target.closest("input, select, textarea, dialog")) return;
+      if (event.target.closest('input, select, textarea, dialog')) return;
       const key = event.key.toLowerCase();
-      const map = { m: mount, r: () => processAction("restart"), s: () => processAction("start"), u: restoreBackup, v: runSelfCheck, d: runDoctor };
+      const map = { m: mount, r: () => processAction('restart'), s: () => processAction('start'), u: restoreBackup, v: runSelfCheck, d: runDoctor };
       if (map[key]) {
         event.preventDefault();
         map[key]();
       }
     });
   }
+
   async function init() {
     window.SA.hydrateIcons();
     bind();
-    setInterval(() => {
-      setText("clock", ( new Date()).toLocaleTimeString("zh-CN", { hour12: false }));
-    }, 1e3);
-    setText("clock", ( new Date()).toLocaleTimeString("zh-CN", { hour12: false }));
+    setInterval(() => { setText('clock', new Date().toLocaleTimeString('zh-CN', { hour12: false })); }, 1000);
+    setText('clock', new Date().toLocaleTimeString('zh-CN', { hour12: false }));
+
     try {
-      await Promise.all([loadInfo(), loadStatus(), loadEvents(), loadArmor(), loadMode()]);
+      await Promise.all([loadInfo(), loadInjectTargets(), loadStatus(), loadEvents(), loadArmor(), loadMode()]);
       loadGuard();
-      if (document.body.dataset.readonly === "1") runDoctor();
-      state.stopStream = stream("/events/stream", {
+      
+      if (document.body.dataset.readonly === '1') runDoctor();
+      state.stopStream = stream('/events/stream', {
         onEvent(message) {
-          if (message.type === "event" && message.payload) {
+          if (message.type === 'event' && message.payload) {
             const list = [...state.events, message.payload];
             renderEvents(list);
           }
         },
         onState(status) {
-          const conn = $("conn");
-          if (status === "open") {
-            conn.textContent = "已连接";
-            $("led").dataset.state = "ok";
-          } else if (status === "retry") {
-            conn.textContent = "重连中";
-            $("led").dataset.state = "warn";
+          const conn = $('conn');
+          if (status === 'open') {
+            conn.textContent = '已连接';
+            $('led').dataset.state = 'ok';
+          } else if (status === 'retry') {
+            conn.textContent = '重连中';
+            $('led').dataset.state = 'warn';
           }
-        }
+        },
       });
-      if ($("auto-purge").checked) scanArmor(true).catch(() => {
-      });
+      if ($('auto-purge').checked) scanArmor(true).catch(() => {});
     } catch (error) {
-      $("conn").textContent = "连接失败";
-      $("led").dataset.state = "error";
+      $('conn').textContent = '连接失败';
+      $('led').dataset.state = 'error';
       toast(error.message, true);
     }
+
     setInterval(() => {
-      loadStatus().catch(() => {
-      });
-    }, 2e4);
+      loadStatus().catch(() => {});
+    }, 20000);
   }
-  window.addEventListener("beforeunload", () => state.stopStream?.());
+
+  window.addEventListener('beforeunload', () => state.stopStream?.());
   init();
 })();

@@ -63,13 +63,13 @@
             <h1 id="headline">本地提示词配置工作台</h1>
             <span class="status-pill" id="verdict-pill" data-tone="idle">检测中</span>
           </div>
-          <p class="lede" id="verdict" data-tone="idle">正在读取四层注入状态与环境信息…</p>
+          <p class="lede" id="verdict" data-tone="idle">正在读取注入状态与环境信息…</p>
 
           <div class="kpis">
             <div class="kpi">
               <p class="kpi-value" id="stat-layers">—</p>
               <p class="kpi-label">注入层</p>
-              <p class="kpi-note">模板 / 规则 / 记忆 / 环境</p>
+              <p class="kpi-note" id="stat-layers-note">—</p>
             </div>
             <div class="kpi">
               <p class="kpi-value" id="stat-prompts">—</p>
@@ -79,23 +79,17 @@
             <div class="kpi">
               <p class="kpi-value" id="stat-pids">—</p>
               <p class="kpi-label">运行实例</p>
-              <p class="kpi-note">本机 WorkBuddy 进程</p>
+              <p class="kpi-note" id="stat-pids-note">—</p>
             </div>
           </div>
 
-          <div class="checks" aria-label="分层检查项">
-            <span class="check" id="check-dep" data-ok="0"><span class="check-dot"></span>模板层</span>
-            <span class="check" id="check-mount" data-ok="0"><span class="check-dot"></span>规则层</span>
-            <span class="check" id="check-modules" data-ok="0"><span class="check-dot"></span>记忆层</span>
-            <span class="check" id="check-profile" data-ok="0"><span class="check-dot"></span>环境层 <span class="mono" id="profile-name">—</span></span>
-            <span class="check" id="check-verify" data-ok="0"><span class="check-dot"></span>自检 <span class="mono" id="verify-meta">未跑</span></span>
-          </div>
+          <div class="checks" id="checks" aria-label="分层检查项"></div>
         </article>
 
         <aside class="panel quick" aria-label="快捷操作">
           <p class="eyebrow">QUICK START / 快速开始</p>
           <h2>写入配置，改完重启</h2>
-          <p>把四层配置写进数据目录，写入后不自动重启，可手动修改文件后再重启生效。</p>
+          <p id="quick-desc">把配置写进目标数据目录，写入后不自动重启，可手动修改文件后再重启生效。</p>
           <div class="quick-actions">
             <button class="btn primary" id="quick-mount" type="button">
               <span>写入</span><span data-icon="arrow" data-size="16"></span>
@@ -112,11 +106,16 @@
         <div class="panel-head">
           <span class="index">01</span>
           <div>
-            <h2 class="panel-title" id="injection-title">四层配置编排</h2>
-            <p class="panel-desc">序号即注入顺序；depth 越大越靠近上下文尾部。所有写入都先备份，可一键还原。</p>
+            <h2 class="panel-title" id="injection-title">配置编排</h2>
+            <p class="panel-desc" id="injection-desc">序号即注入顺序；depth 越大越靠近上下文尾部。所有写入都先备份，可一键还原。</p>
           </div>
           <div class="spacer"></div>
-          <button class="btn" id="panel-restore" type="button"><span data-icon="undo" data-size="16"></span>还原最近备份</button>
+          <div class="field inline">
+            <label for="inject-target">注入目标</label>
+            <select id="inject-target" title="选择把配置写进哪个客户端"></select>
+          </div>
+          <button class="btn" id="panel-dryrun" type="button"><span data-icon="checkCircle" data-size="16"></span>演练</button>
+          <button class="btn" id="panel-restore" type="button"><span data-icon="undo" data-size="16"></span>还原</button>
         </div>
 
         <div class="injection-grid">
@@ -154,6 +153,11 @@
             </div>
             <p class="section-note">记忆层采用追加写入，不会覆盖已有结论；其余层按模板重建，旧版本保留在备份目录。</p>
           </div>
+        </div>
+
+        <div class="foreign-report" id="foreign-report" hidden>
+          <p class="section-note">客户端已部署的其他插件：本工具只读报告，不接管、不改写。</p>
+          <div class="meta-grid" id="foreign-grid"></div>
         </div>
       </section>
 

@@ -1,4 +1,16 @@
-import { spawn } from "node:child_process";
+
+
+
+
+
+
+
+
+
+
+
+import { spawn } from 'node:child_process';
+
 const SCRIPT = String.raw`
 $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
@@ -59,24 +71,27 @@ $timer.Start()
 [System.Windows.Forms.Application]::Run()
 $ni.Dispose()
 `;
+
 let current = null;
+
+
+
+
+
+
 export function startTray(options = {}) {
-  if (process.platform !== "win32") return null;
-  if (process.env.SAW_DISABLE_TRAY === "1") return null;
+  if (process.platform !== 'win32') return null;
+  if (process.env.SAW_DISABLE_TRAY === '1') return null;
   const { exePath, baseUrl, url, token, title, openLabel } = options;
   if (!exePath || !baseUrl || !url || !token || !title) return null;
+
   try {
-    const encoded = Buffer.from(SCRIPT, "utf16le").toString("base64");
-    const child = spawn("powershell.exe", [
-      "-NoProfile",
-      "-NonInteractive",
-      "-STA",
-      "-ExecutionPolicy",
-      "Bypass",
-      "-WindowStyle",
-      "Hidden",
-      "-EncodedCommand",
-      encoded
+    const encoded = Buffer.from(SCRIPT, 'utf16le').toString('base64');
+    const child = spawn('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-STA',
+      '-ExecutionPolicy', 'Bypass',
+      '-WindowStyle', 'Hidden',
+      '-EncodedCommand', encoded,
     ], {
       env: {
         ...process.env,
@@ -86,16 +101,15 @@ export function startTray(options = {}) {
         SAW_TRAY_TOKEN: token,
         SAW_TRAY_TITLE: title,
         SAW_TRAY_OPEN: openLabel,
-        SAW_TRAY_LOG: options.logPath || "",
-        SAW_TRAY_EXIT_PATH: options.exitPath || "",
-        SAW_TRAY_PID: String(process.pid)
+        SAW_TRAY_LOG: options.logPath || '',
+        SAW_TRAY_EXIT_PATH: options.exitPath || '',
+        SAW_TRAY_PID: String(process.pid),
       },
-      stdio: "ignore",
+      stdio: 'ignore',
       windowsHide: true,
-      detached: false
+      detached: false,
     });
-    child.on("error", () => {
-    });
+    child.on('error', () => { });
     child.unref();
     current = child;
     return child;
@@ -103,6 +117,7 @@ export function startTray(options = {}) {
     return null;
   }
 }
+
 export function trayPid() {
   return current?.pid || null;
 }

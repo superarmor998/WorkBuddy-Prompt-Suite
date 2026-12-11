@@ -1,147 +1,158 @@
-import fs from "node:fs";
-import path from "node:path";
-import { spawn, execFile } from "node:child_process";
-import { pathToFileURL } from "node:url";
-import { PRODUCT } from "./config.mjs";
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, execFile } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+
+import { PRODUCT } from './config.mjs';
 import {
-  files,
-  ensureStateDir,
-  appendAudit,
-  stateDir
-} from "./state.mjs";
-import { status as localStatus } from "./license-client.mjs";
-import * as guard from "./guard.mjs";
-import { createConsoleServer } from "./console-server.mjs";
-import { evaluateGate, diagnose } from "./gate.mjs";
-import { IS_SEA } from "./runtime.mjs";
-import { BUILTIN_MANIFEST } from "./attest.mjs";
-import { startTray } from "../shared/tray.mjs";
-import { sessionConsentedNow } from "./terms-gate.mjs";
-import { runDoctor } from "./business/doctor.mjs";
+  files, ensureStateDir, appendAudit, stateDir,
+} from './state.mjs';
+import { status as localStatus } from './license-client.mjs';
+import * as guard from './guard.mjs';
+import { createConsoleServer } from './console-server.mjs';
+import { evaluateGate, diagnose } from './gate.mjs';
+import { IS_SEA } from './runtime.mjs';
+import { BUILTIN_MANIFEST } from './attest.mjs';
+import { startTray } from '../shared/tray.mjs';
+import { sessionConsentedNow } from './terms-gate.mjs';
+import { runDoctor } from './business/doctor.mjs';
+
+
 function logLine(msg) {
-  const line = `[${( new Date()).toISOString()}] ${msg}`;
+  const line = `[${new Date().toISOString()}] ${msg}`;
   try {
     ensureStateDir();
-    fs.appendFileSync(files.launchLog(), `${line}
-`, "utf8");
+    fs.appendFileSync(files.launchLog(), `${line}\n`, 'utf8');
     const st = fs.statSync(files.launchLog());
     if (st.size > 512 * 1024) {
-      const tail = fs.readFileSync(files.launchLog(), "utf8").split("\n").slice(-500).join("\n");
-      fs.writeFileSync(files.launchLog(), `${tail}
-`, "utf8");
+      const tail = fs.readFileSync(files.launchLog(), 'utf8').split('\n').slice(-500).join('\n');
+      fs.writeFileSync(files.launchLog(), `${tail}\n`, 'utf8');
     }
-  } catch {
-  }
-  process.stdout.write(`${line}
-`);
+  } catch { }
+  process.stdout.write(`${line}\n`);
 }
-function die(reason, detail = "") {
-  logLine(`启动中止：${reason}${detail ? ` — ${detail}` : ""}`);
-  appendAudit({ action: "launch.abort", result: "deny", detail: `${reason} ${detail}` });
+
+function die(reason, detail = '') {
+  logLine(`启动中止：${reason}${detail ? ` — ${detail}` : ''}`);
+  appendAudit({ action: 'launch.abort', result: 'deny', detail: `${reason} ${detail}` });
   return { ok: false, reason, detail };
 }
+
 function openBrowser(url) {
   try {
-    if (process.platform === "win32") {
-      const child = spawn("rundll32.exe", ["url.dll,FileProtocolHandler", url], {
-        detached: true,
-        stdio: "ignore",
-        windowsHide: true
+    if (process.platform === 'win32') {
+      const child = spawn('rundll32.exe', ['url.dll,FileProtocolHandler', url], {
+        detached: true, stdio: 'ignore', windowsHide: true,
       });
       child.unref();
     } else {
-      execFile(process.platform === "darwin" ? "open" : "xdg-open", [url], { windowsHide: true }, () => {
-      });
+      execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { windowsHide: true }, () => { });
     }
   } catch (err) {
     logLine(`自动打开浏览器失败，请手动打开控制台链接：${err.message}`);
   }
 }
+
 export async function bootstrap(opts = {}) {
   ensureStateDir();
   logLine(`启动 product=${PRODUCT} home=${stateDir()}`);
+
+  
+  
   const gate = evaluateGate({
     strictAntidebug: opts.strictAntidebug,
     resetClock: opts.resetClock,
     rebind: opts.rebind,
-    builtin: BUILTIN_MANIFEST
+    builtin: BUILTIN_MANIFEST,
   });
+
   if (!gate.allowed) {
-    return die(gate.abort?.reason || "启动中止", gate.abort?.detail || "");
+    return die(gate.abort?.reason || '启动中止', gate.abort?.detail || '');
   }
   for (const f of gate.findings) {
-    if (f.level === "info" || f.level === "warn") logLine(`${f.title}${f.detail ? ` — ${f.detail}` : ""}`);
+    if (f.level === 'info' || f.level === 'warn') logLine(`${f.title}${f.detail ? ` — ${f.detail}` : ''}`);
   }
   const readOnly = gate.readOnly;
   if (readOnly) logLine(`进入只读降级：${readOnly.reason} — ${readOnly.detail}`);
-  const consoleSrv = createConsoleServer({ port: opts.port || void 0, readOnly });
+
+  
+  const consoleSrv = createConsoleServer({ port: opts.port || undefined, readOnly });
   let url;
   try {
     url = await consoleSrv.listen();
   } catch (err) {
-    if (err.code === "EADDRINUSE") {
-      return die("控制台端口已被占用", `端口 ${err.port || consoleSrv.port} 不属于本程序，请用 --port 指定其他端口`);
+    if (err.code === 'EADDRINUSE') {
+      return die('控制台端口已被占用', `端口 ${err.port || consoleSrv.port} 不属于本程序，请用 --port 指定其他端口`);
     }
-    return die("控制台启动失败", err.message);
+    return die('控制台启动失败', err.message);
   }
+
+  
   try {
-    fs.writeFileSync(files.consoleToken(), consoleSrv.token, { encoding: "utf8", mode: 384 });
-    fs.chmodSync(files.consoleToken(), 384);
-  } catch {
-  }
+    fs.writeFileSync(files.consoleToken(), consoleSrv.token, { encoding: 'utf8', mode: 0o600 });
+    fs.chmodSync(files.consoleToken(), 0o600);
+  } catch { }
+
   const base = url;
   const consoleUrl = `${base}/?token=${consoleSrv.token}`;
+  
   const home = sessionConsentedNow() ? consoleUrl : `${base}/terms`;
   try {
-    fs.writeFileSync(path.join(stateDir(), "console-url.txt"), consoleUrl, "utf8");
-  } catch {
-  }
+    fs.writeFileSync(path.join(stateDir(), 'console-url.txt'), consoleUrl, 'utf8');
+  } catch { }
   logLine(`控制台 ${url}`);
   if (opts.openBrowser !== false) openBrowser(home);
+
+  
+  
   if (!readOnly) {
-    const wdArgs = IS_SEA ? ["--watchdog", "--parent", String(process.pid)] : [path.join(process.cwd(), "client", "watchdog-entry.mjs"), "--parent", String(process.pid)];
+    const wdArgs = IS_SEA
+      ? ['--watchdog', '--parent', String(process.pid)]
+      : [path.join(process.cwd(), 'client', 'watchdog-entry.mjs'), '--parent', String(process.pid)];
     const wd = spawn(process.execPath, wdArgs, {
       detached: true,
-      stdio: "ignore",
+      stdio: 'ignore',
       windowsHide: true,
-      cwd: IS_SEA ? path.dirname(process.execPath) : process.cwd()
+      cwd: IS_SEA ? path.dirname(process.execPath) : process.cwd(),
     });
     wd.unref();
-    logLine(`watchdog 已启动 pid=${wd.pid} mode=${IS_SEA ? "sea" : "source"}`);
+    logLine(`watchdog 已启动 pid=${wd.pid} mode=${IS_SEA ? 'sea' : 'source'}`);
   } else {
-    logLine("只读降级：守卫巡检未启动");
+    logLine('只读降级：守卫巡检未启动');
   }
+
+  
   if (IS_SEA && opts.openBrowser !== false) {
     startTray({
       exePath: process.execPath,
       baseUrl: base,
       url: consoleUrl,
       token: consoleSrv.token,
-      title: "WorkBuddy Prompt Suite · 运行中",
-      openLabel: "打开控制台",
+      title: 'WorkBuddy Prompt Suite · 运行中',
+      openLabel: '打开控制台',
       logPath: files.launchLog(),
-      exitPath: "/api/tray/exit"
+      exitPath: '/api/tray/exit',
     });
-    logLine("托盘已启动");
+    logLine('托盘已启动');
   }
+
   let closing = false;
   async function shutdown(code = 0) {
     if (closing) return;
     closing = true;
     guard.markClean();
-    try {
-      await consoleSrv.close();
-    } catch {
-    }
+    try { await consoleSrv.close(); } catch { }
     logLine(`退出 code=${code}`);
     process.exit(code);
   }
-  consoleSrv.onExit = () => {
-    shutdown(0);
-  };
-  process.on("SIGINT", () => shutdown(0));
-  process.on("SIGTERM", () => shutdown(0));
-  process.on("SIGHUP", () => shutdown(0));
+
+  consoleSrv.onExit = () => { shutdown(0); };
+
+  process.on('SIGINT', () => shutdown(0));
+  process.on('SIGTERM', () => shutdown(0));
+  process.on('SIGHUP', () => shutdown(0));
+
   return {
     ok: true,
     url,
@@ -149,23 +160,32 @@ export async function bootstrap(opts = {}) {
     consoleHome: home,
     token: consoleSrv.token,
     readOnly,
-    shutdown
+    shutdown,
   };
 }
-const isEntry = IS_SEA || globalThis.__SAW_ENTRY__ === true || process.argv[1] && /(main|bundle)\.(mjs|cjs|js)$/.test(process.argv[1]);
+
+
+const isEntry = IS_SEA
+  
+  || globalThis.__SAW_ENTRY__ === true
+  || (process.argv[1] && /(main|bundle)\.(mjs|cjs|js)$/.test(process.argv[1]));
+
 if (isEntry) {
   const argv = process.argv.slice(2);
-  if (argv.includes("--watchdog")) {
-    guard.runWatchdog(argv).then((code) => process.exit(code)).catch((err) => {
-      process.stderr.write(`[watchdog] 崩溃：${err?.stack || err}
-`);
-      process.exit(3);
-    });
-  } else if (argv[0] === "--tool") {
+
+  if (argv.includes('--watchdog')) {
+    guard.runWatchdog(argv)
+      .then((code) => process.exit(code))
+      .catch((err) => {
+        process.stderr.write(`[watchdog] 崩溃：${err?.stack || err}\n`);
+        process.exit(3);
+      });
+  } else if (argv[0] === '--tool') {
     const script = argv[1];
-    const valid = script && /^(?:sync-armor|preset-profile|test-armor)\.mjs$/.test(path.basename(script)) && path.resolve(path.dirname(script)) === path.resolve(stateDir(), "tools");
+    const valid = script && /^(?:sync-armor|preset-profile|test-armor)\.mjs$/.test(path.basename(script))
+      && path.resolve(path.dirname(script)) === path.resolve(stateDir(), 'tools');
     if (!valid) {
-      console.error("只允许执行本程序 tools 目录中的受支持脚本");
+      console.error('只允许执行本程序 tools 目录中的受支持脚本');
       process.exit(2);
     }
     process.argv = [process.execPath, script, ...argv.slice(2)];
@@ -173,7 +193,7 @@ if (isEntry) {
       console.error(`工具执行失败：${err.stack || err.message}`);
       process.exit(1);
     });
-  } else if (argv.includes("--status")) {
+  } else if (argv.includes('--status')) {
     const st = localStatus();
     const g = guard.guardStatus();
     console.log(JSON.stringify({
@@ -188,13 +208,14 @@ if (isEntry) {
         quietMs: g.quietMs,
         configSource: g.configSource,
         fingerprint: g.fingerprint,
-        last: g.last
+        last: g.last,
       },
       machine: g.machine,
-      plane: g.plane
+      plane: g.plane,
     }, null, 2));
     process.exit(0);
-  } else if (argv.includes("--diagnose")) {
+  } else if (argv.includes('--diagnose')) {
+    
     try {
       console.log(JSON.stringify(diagnose(), null, 2));
       process.exit(0);
@@ -202,7 +223,7 @@ if (isEntry) {
       console.error(`诊断导出失败：${err?.message || err}`);
       process.exit(3);
     }
-  } else if (argv.includes("--doctor")) {
+  } else if (argv.includes('--doctor')) {
     runDoctor().then((report) => {
       console.log(JSON.stringify(report, null, 2));
       process.exit(report.ok ? 0 : 2);
@@ -212,32 +233,29 @@ if (isEntry) {
     });
   } else {
     const bootstrapOptions = {};
-    const portIndex = argv.indexOf("--port");
+    const portIndex = argv.indexOf('--port');
     if (portIndex >= 0) bootstrapOptions.port = Number(argv[portIndex + 1]);
-    if (argv.includes("--no-browser")) bootstrapOptions.openBrowser = false;
-    if (argv.includes("--strict")) bootstrapOptions.strictAntidebug = true;
-    if (argv.includes("--reset-clock")) bootstrapOptions.resetClock = true;
-    if (argv.includes("--rebind")) bootstrapOptions.rebind = true;
+    if (argv.includes('--no-browser')) bootstrapOptions.openBrowser = false;
+    if (argv.includes('--strict')) bootstrapOptions.strictAntidebug = true;
+    if (argv.includes('--reset-clock')) bootstrapOptions.resetClock = true;
+    if (argv.includes('--rebind')) bootstrapOptions.rebind = true;
     bootstrap(bootstrapOptions).then((r) => {
       if (!r.ok) {
-        console.error(`
-启动中止：${r.reason}`);
+        console.error(`\n启动中止：${r.reason}`);
         if (r.detail) console.error(`原因：${r.detail}`);
-        console.error("\n处置：");
-        console.error("  - 锁定问题：确认没有杀毒软件隔离过文件");
-        console.error("  - 完整性：重新安装本程序");
-        console.error("  - 时间：把系统时间校准后加 --reset-clock 重启一次");
-        console.error("  - 换硬件/克隆虚机：加 --rebind 重绑本机一次");
-        console.error("  - 拿不准：先跑 --diagnose 导出脱敏报告");
+        console.error('\n处置：');
+        console.error('  - 锁定问题：确认没有杀毒软件隔离过文件');
+        console.error('  - 完整性：重新安装本程序');
+        console.error('  - 时间：把系统时间校准后加 --reset-clock 重启一次');
+        console.error('  - 换硬件/克隆虚机：加 --rebind 重绑本机一次');
+        console.error('  - 拿不准：先跑 --diagnose 导出脱敏报告');
         process.exit(1);
       }
-      console.log(`
-Web 控制台已就绪 ${r.url}`);
+      console.log(`\nWeb 控制台已就绪 ${r.url}`);
       console.log(`浏览器链接: ${r.consoleUrl}`);
-      console.log("浏览器未自动打开时，复制上面的完整链接。");
+      console.log('浏览器未自动打开时，复制上面的完整链接。');
       if (r.readOnly) {
-        console.log(`
-⚠ 只读降级：${r.readOnly.reason}`);
+        console.log(`\n⚠ 只读降级：${r.readOnly.reason}`);
         console.log(`  ${r.readOnly.detail}`);
       }
     });

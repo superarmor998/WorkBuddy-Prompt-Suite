@@ -15,7 +15,11 @@
 **A controllable system-prompt stack for the WorkBuddy desktop app.** It writes four prompt
 layers — identity / rules / memory / operator profile — into the local data directory in a fixed
 order, and ships three analysis-intensity tiers, self-check, snapshot rollback and a single-target
-recon toolbox. Zero third-party runtime dependencies, single-file exe, double-click to run,
+recon toolbox. The same persona can also be delivered to **DeepSeek Harness (DSH)** — switch the
+target at the top of the orchestration panel and it writes three layers instead: an `AGENTS.md`
+managed block, a `wbps/` persona layer and a `wbps/rules/` section layer. It **only writes its own
+files and its own managed block; it never takes over or rewrites other plugins already deployed
+in the client.** Zero third-party runtime dependencies, single-file exe, double-click to run,
 **no outbound network calls, no data collection, no reporting.**
 
 ![Dashboard](assets/02-dashboard.png)
@@ -38,6 +42,7 @@ Verify with `certutil -hashfile WorkBuddyPromptSuite-v0.3.0.exe SHA256`.
 - [Quick start](#-quick-start)
 - [Walkthrough](#-walkthrough)
 - [Features](#-features)
+- [Dual targets](#-dual-targets-workbuddy--deepseek-harness)
 - [Local protection](#-local-protection)
 - [Data and networking](#-data-and-networking)
 - [Repository layout](#-repository-layout)
@@ -123,10 +128,12 @@ re-write of the rules layer to take effect:
 | `full` (default) | Fingerprint → locate → verify; switch tracks after a single failed checkpoint |
 | `deep` | recon → weakness → strategy → script → verify pipeline, one reviewable artifact per step |
 
-### 4️⃣ Write the four layers
+### 4️⃣ Write the configuration
 
-Click "Write" (or `M` at the bottom) → confirm → "Write".
-The app **backs up existing files first**, then writes identity, rules, memory and environment in order.
+Pick the target at the top of the panel (**WorkBuddy** / **DeepSeek Harness**), then click
+"Write" (or `M` at the bottom) → confirm → "Write".
+The app **backs up existing files first**, then writes the layers of that target in order.
+Use "Dry run" if you only want to see what would change — it writes nothing.
 
 ![Write confirmation](assets/03-inject.png)
 
@@ -179,6 +186,7 @@ Use it **only against targets you own or are authorized to operate on**.
 | Module | Notes |
 |---|---|
 | 🧩 **Orchestration** | Writes the identity / rules / memory / operator-profile layers into the WorkBuddy data directory in a fixed order, with plan preview, backup and restore |
+| 🎯 **Dual targets** | The same persona can target WorkBuddy or DeepSeek Harness; switch in the console, layer layout and backup suffix follow the target |
 | 🎚️ **Intensity tiers** | `lite / full / deep` analysis contracts injected into the rules layer |
 | 🖥️ **Local console** | Tray + browser UI bound to `127.0.0.1:7813`, token auth and origin checks |
 | 🩺 **Diagnosis** | `--doctor` runs manifest, source tripwires, machine fingerprint, state plane, clock, guard, injection state and port usage in one pass |
@@ -193,12 +201,42 @@ Use it **only against targets you own or are authorized to operate on**.
 
 ---
 
+## 🎯 Dual targets: WorkBuddy / DeepSeek Harness
+
+The orchestration panel has a target selector at the top. Everything follows the selection —
+layer list, plan preview, dry run, write, restore and passport — and the choice is remembered in
+`localStorage`.
+
+| | WorkBuddy | DeepSeek Harness |
+|---|---|---|
+| Layers | 4 (template / rules / memory / environment) | 3 (prompt / persona / sections) |
+| Writes to | WorkBuddy personal directory | `~/.dsh/AGENTS.md` managed block + `~/.dsh/wbps/` |
+| Prompt layer | Standalone files, rebuilt from templates | `[[wbps:begin]]` … `[[wbps:end]]` block inside `AGENTS.md`; everything outside the block is preserved byte for byte |
+| Backup suffix | `.unlockbak` | `.dshpurge.bak` |
+| Process start/stop | Console buttons act directly | Not acted on; restart the client yourself |
+| Plan size | 15 files | 16 files (1 managed block + 4 persona + 11 sections) |
+
+**Hard boundary**: the DSH target only writes its own files and its own managed block inside
+`AGENTS.md`. Other plugins already deployed in the client — patch mounts, `profile/package.json`
+dependencies, the `plugins/` directory — are **probed and reported read-only, never taken over or
+rewritten**. The console lists their state (mounted or not, dependency declared or not, plugin
+file count, whether the runtime matches the directory) in a separate "other plugins" block so you
+can read the scene, but it will not touch them.
+
+**Restore follows the passport**: every write records a passport entry in the state directory —
+which paths changed, whether the file existed before, and the trailing whitespace around the
+managed block. Restore only touches the recorded paths, deletes files that did not exist before
+injection, and puts the managed block back with the recorded whitespace, so the file ends up
+byte-identical to its pre-injection state. A dry run writes nothing and records no passport.
+
+---
+
 ## 🛡️ Local protection
 
 | Scenario | Defense |
 |---|---|
-| Binary tampered | 46 file SHA-256 entries verified at startup; any mismatch downgrades to read-only |
-| Manifest recomputed | Source tripwires independently check 11 files / 32 critical calls and security constants, so a recomputed manifest is not enough |
+| Binary tampered | 47 file SHA-256 entries verified at startup; any mismatch downgrades to read-only |
+| Manifest recomputed | Source tripwires independently check 12 files / 40 critical calls and security constants, so a recomputed manifest is not enough |
 | State carried to another machine | Every state record is signed with domain-separated HMAC; the key is HKDF-derived from the machine fingerprint, so replay elsewhere fails |
 | State rolled back | Monotonic sidecar + HMAC hash-chained ledger: editing or deleting any line, or deleting the whole plane, leaves evidence and increments a tamper counter |
 | Hardware change / VM clone | k-of-n anchor drift; a hard-anchor mismatch drops to read-only, then `--rebind` re-binds once |
@@ -245,7 +283,7 @@ directly on Node.js):
 │  ├─ ledger.mjs                  # state plane: monotonic sidecar + HMAC chained ledger + tamper count
 │  ├─ reasons.mjs                 # single source of downgrade reason texts
 │  ├─ terms-gate.mjs / terms.mjs  # terms gate / terms body and version
-│  ├─ attest.mjs                  # built-in integrity manifest (46 SHA-256 entries)
+│  ├─ attest.mjs                  # built-in integrity manifest (47 SHA-256 entries)
 │  ├─ original-assets.mjs         # embedded UI asset index (generated at build time)
 │  ├─ state.mjs / runtime.mjs / config.mjs  # state dir / runtime shape / constants
 │  ├─ license-client.mjs          # local license placeholder (always active, offline)
@@ -289,6 +327,14 @@ directly on Node.js):
 - Once the tamper counter reaches its threshold the app enters a read-only lock that requires a
   manual state-directory cleanup.
 - The state directory is isolated from WorkBuddy's own data directory.
+- The DSH target only writes its own files and its `AGENTS.md` managed block; other plugins already
+  deployed in the client are probed and reported read-only. This tool does not take them over, does
+  not rewrite them, and is not responsible for their consistency — the "runtime sync" differences in
+  the report are informational only.
+- Process start/stop is not handled for the DSH target; the console blocks it and tells you to
+  restart the client yourself.
+- The target selector only affects this tool's writes and restores; it never migrates content
+  already written for the other target.
 
 ---
 

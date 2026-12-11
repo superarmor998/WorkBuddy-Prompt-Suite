@@ -1,6 +1,8 @@
-(function() {
-  const token = document.querySelector('meta[name="console-token"]')?.content || "";
-  const baseHeaders = { "X-Console-Token": token, "Content-Type": "application/json" };
+
+(function () {
+  const token = document.querySelector('meta[name="console-token"]')?.content || '';
+  const baseHeaders = { 'X-Console-Token': token, 'Content-Type': 'application/json' };
+
   const ICONS = {
     shield: '<path d="M12 3l7 3v5.2c0 4.3-2.9 8.2-7 9.8-4.1-1.6-7-5.5-7-9.8V6z"/><path d="M9.2 12.2l2 2 3.6-3.9"/>',
     layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5"/>',
@@ -40,176 +42,175 @@
     plus: '<path d="M12 5v14M5 12h14"/>',
     list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
     inbox: '<path d="M4 4h16v16H4z"/><path d="M4 14h5l1.5 3h3L15 14h5"/>',
-    dot: '<circle cx="12" cy="12" r="4"/>'
+    dot: '<circle cx="12" cy="12" r="4"/>',
   };
+
   function icon(name, size = 18) {
     const body = ICONS[name] || ICONS.dot;
     return `<svg class="ico" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
   }
+
   function hydrateIcons(root = document) {
-    root.querySelectorAll("[data-icon]").forEach((node) => {
+    root.querySelectorAll('[data-icon]').forEach(node => {
       node.innerHTML = icon(node.dataset.icon, Number(node.dataset.size) || 18);
-      node.setAttribute("aria-hidden", "true");
+      node.setAttribute('aria-hidden', 'true');
     });
   }
+
   async function api(path, options = {}) {
     const response = await fetch(`/api${path}`, {
-      cache: "no-store",
+      cache: 'no-store',
       ...options,
-      headers: { ...baseHeaders, ...options.headers || {} }
+      headers: { ...baseHeaders, ...(options.headers || {}) },
     });
     let data = null;
-    try {
-      data = await response.json();
-    } catch {
-    }
+    try { data = await response.json(); } catch {}
     if (!response.ok) {
       const error = new Error(data?.error || `HTTP ${response.status}`);
       error.status = response.status;
-      error.code = data?.code || "";
+      error.code = data?.code || '';
       throw error;
     }
     return data;
   }
-  const post = (path, body = {}) => api(path, { method: "POST", body: JSON.stringify(body) });
+
+  const post = (path, body = {}) => api(path, { method: 'POST', body: JSON.stringify(body) });
+
   function esc(value) {
-    return String(value ?? "").replace(/[&<>"']/g, (char) => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;"
-    })[char]);
+    return String(value ?? '').replace(/[&<>"']/g, char => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[char]));
   }
+
   function fmtTime(value) {
     const date = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(date.getTime())) return "--:--:--";
-    return date.toLocaleTimeString("zh-CN", { hour12: false });
+    if (Number.isNaN(date.getTime())) return '--:--:--';
+    return date.toLocaleTimeString('zh-CN', { hour12: false });
   }
+
   function fmtDateTime(value) {
     const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "—";
-    return date.toLocaleString("zh-CN", { hour12: false });
+    if (Number.isNaN(date.getTime())) return '—';
+    return date.toLocaleString('zh-CN', { hour12: false });
   }
+
   function fmtDuration(ms) {
     const value = Number(ms);
-    if (!Number.isFinite(value) || value < 0) return "—";
-    if (value < 1e3) return `${Math.round(value)} ms`;
-    if (value < 6e4) return `${(value / 1e3).toFixed(1)} s`;
-    const minutes = Math.floor(value / 6e4);
-    const seconds = Math.round(value % 6e4 / 1e3);
+    if (!Number.isFinite(value) || value < 0) return '—';
+    if (value < 1000) return `${Math.round(value)} ms`;
+    if (value < 60000) return `${(value / 1000).toFixed(1)} s`;
+    const minutes = Math.floor(value / 60000);
+    const seconds = Math.round((value % 60000) / 1000);
     return `${minutes} 分 ${seconds} 秒`;
   }
-  function toast(message, tone = "ok") {
-    let node = document.getElementById("toast");
+
+  function toast(message, tone = 'ok') {
+    let node = document.getElementById('toast');
     if (!node) {
-      node = document.createElement("div");
-      node.id = "toast";
-      node.className = "toast-float";
+      node = document.createElement('div');
+      node.id = 'toast';
+      node.className = 'toast-float';
       document.body.appendChild(node);
     }
     node.textContent = message;
     node.dataset.tone = tone;
-    node.classList.add("show");
+    node.classList.add('show');
     clearTimeout(node._timer);
-    node._timer = setTimeout(() => node.classList.remove("show"), 4200);
+    node._timer = setTimeout(() => node.classList.remove('show'), 4200);
   }
+
   function confirmDialog(options = {}) {
-    const dialog = document.getElementById("sa-dialog");
-    const message = options.message || "";
-    if (!dialog || typeof dialog.showModal !== "function") {
-      return Promise.resolve(window.confirm(message || options.title || "确认操作？"));
+    const dialog = document.getElementById('sa-dialog');
+    const message = options.message || '';
+    if (!dialog || typeof dialog.showModal !== 'function') {
+      return Promise.resolve(window.confirm(message || options.title || '确认操作？'));
     }
-    const titleEl = document.getElementById("sa-dialog-title");
-    const messageEl = document.getElementById("sa-dialog-message");
-    const okEl = document.getElementById("sa-dialog-ok");
-    const cancelEl = document.getElementById("sa-dialog-cancel");
-    if (titleEl) titleEl.textContent = options.title || "确认操作";
+    const titleEl = document.getElementById('sa-dialog-title');
+    const messageEl = document.getElementById('sa-dialog-message');
+    const okEl = document.getElementById('sa-dialog-ok');
+    const cancelEl = document.getElementById('sa-dialog-cancel');
+    if (titleEl) titleEl.textContent = options.title || '确认操作';
     if (messageEl) messageEl.textContent = message;
     if (okEl) {
-      okEl.textContent = options.confirmText || "确认";
-      okEl.className = `btn ${options.danger ? "danger" : "primary"}`;
+      okEl.textContent = options.confirmText || '确认';
+      okEl.className = `btn ${options.danger ? 'danger' : 'primary'}`;
     }
-    if (cancelEl) cancelEl.textContent = options.cancelText || "取消";
-    return new Promise((resolve) => {
+    if (cancelEl) cancelEl.textContent = options.cancelText || '取消';
+
+    return new Promise(resolve => {
       let settled = false;
-      const finish = (value) => {
+      const finish = value => {
         if (settled) return;
         settled = true;
-        okEl?.removeEventListener("click", onOk);
-        cancelEl?.removeEventListener("click", onCancel);
-        dialog.removeEventListener("cancel", onCancelEvent);
+        okEl?.removeEventListener('click', onOk);
+        cancelEl?.removeEventListener('click', onCancel);
+        dialog.removeEventListener('cancel', onCancelEvent);
         if (dialog.open) dialog.close();
         resolve(value);
       };
       const onOk = () => finish(true);
       const onCancel = () => finish(false);
-      const onCancelEvent = (event) => {
-        event.preventDefault();
-        finish(false);
-      };
-      okEl?.addEventListener("click", onOk);
-      cancelEl?.addEventListener("click", onCancel);
-      dialog.addEventListener("cancel", onCancelEvent);
+      const onCancelEvent = event => { event.preventDefault(); finish(false); };
+      okEl?.addEventListener('click', onOk);
+      cancelEl?.addEventListener('click', onCancel);
+      dialog.addEventListener('cancel', onCancelEvent);
       dialog.showModal();
       okEl?.focus();
     });
   }
+
   function stream(path, { onEvent, onState } = {}) {
     let stopped = false;
     let controller = null;
     let retry = 1500;
+
     async function connect() {
       if (stopped) return;
       controller = new AbortController();
       try {
         const response = await fetch(`/api${path}`, {
-          headers: { "X-Console-Token": token, Accept: "text/event-stream" },
-          cache: "no-store",
-          signal: controller.signal
+          headers: { 'X-Console-Token': token, Accept: 'text/event-stream' },
+          cache: 'no-store',
+          signal: controller.signal,
         });
         if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
-        onState?.("open");
+        onState?.('open');
         retry = 1500;
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
-        let buffer = "";
+        let buffer = '';
         while (!stopped) {
           const { done, value } = await reader.read();
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
           let index;
-          while ((index = buffer.indexOf("\n\n")) >= 0) {
+          while ((index = buffer.indexOf('\n\n')) >= 0) {
             const block = buffer.slice(0, index);
             buffer = buffer.slice(index + 2);
-            for (const line of block.split("\n")) {
-              if (!line.startsWith("data:")) continue;
-              try {
-                onEvent?.(JSON.parse(line.slice(5).trim()));
-              } catch {
-              }
+            for (const line of block.split('\n')) {
+              if (!line.startsWith('data:')) continue;
+              try { onEvent?.(JSON.parse(line.slice(5).trim())); } catch {}
             }
           }
         }
-        if (!stopped) throw new Error("stream closed");
+        if (!stopped) throw new Error('stream closed');
       } catch {
-        if (!stopped) onState?.("retry");
+        if (!stopped) onState?.('retry');
       }
       if (!stopped) {
         setTimeout(connect, retry);
-        retry = Math.min(15e3, Math.round(retry * 1.7));
+        retry = Math.min(15000, Math.round(retry * 1.7));
       }
     }
+
     connect();
-    return () => {
-      stopped = true;
-      controller?.abort();
-    };
+    return () => { stopped = true; controller?.abort(); };
   }
-  function download(filename, content, type = "text/plain;charset=utf-8") {
+
+  function download(filename, content, type = 'text/plain;charset=utf-8') {
     const blob = new Blob([content], { type });
     const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
+    const link = document.createElement('a');
     link.href = url;
     link.download = filename;
     document.body.appendChild(link);
@@ -217,37 +218,22 @@
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
+
   function jobStatusLabel(status) {
-    return {
-      queued: "排队中",
-      running: "执行中",
-      succeeded: "已完成",
-      failed: "失败",
-      cancelled: "已取消",
-      cancelling: "取消中",
-      interrupted: "已中断"
-    }[status] || status || "未知";
+    return ({
+      queued: '排队中', running: '执行中', succeeded: '已完成',
+      failed: '失败', cancelled: '已取消', cancelling: '取消中', interrupted: '已中断',
+    })[status] || status || '未知';
   }
+
   function setBusy(button, busy) {
     if (!button) return;
     button.disabled = busy;
-    button.dataset.busy = busy ? "1" : "0";
+    button.dataset.busy = busy ? '1' : '0';
   }
+
   window.SA = {
-    api,
-    post,
-    esc,
-    icon,
-    hydrateIcons,
-    toast,
-    confirmDialog,
-    fmtTime,
-    fmtDateTime,
-    fmtDuration,
-    stream,
-    download,
-    jobStatusLabel,
-    setBusy,
-    token
+    api, post, esc, icon, hydrateIcons, toast, confirmDialog,
+    fmtTime, fmtDateTime, fmtDuration, stream, download, jobStatusLabel, setBusy, token,
   };
 })();

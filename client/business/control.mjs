@@ -1,70 +1,72 @@
-import fs from "node:fs";
-import path from "node:path";
-import crypto from "node:crypto";
-import { execFileSync } from "node:child_process";
-import { LIMITS, STATE_DIR, VERSION, WORKBUDDY_HOME } from "./config.mjs";
-import { publish } from "./bus.mjs";
-import { processIds, personalDir } from "./injector.mjs";
-import { RULE_FILES } from "./rules-content.mjs";
-const EVENTS = path.join(STATE_DIR, "events.json");
-const EVIDENCE = path.join(STATE_DIR, "verify-history.json");
-const QUAR = path.join(STATE_DIR, "quarantine");
-const ARCHIVE = path.join(STATE_DIR, "archive");
-const AUDIT = path.join(STATE_DIR, "logs", "audit.log");
+
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { LIMITS, STATE_DIR, VERSION, WORKBUDDY_HOME } from './config.mjs';
+import { publish } from './bus.mjs';
+import { processIds, personalDir } from './injector.mjs';
+import { RULE_FILES } from './rules-content.mjs';
+
+const EVENTS = path.join(STATE_DIR, 'events.json');
+const EVIDENCE = path.join(STATE_DIR, 'verify-history.json');
+const QUAR = path.join(STATE_DIR, 'quarantine');
+const ARCHIVE = path.join(STATE_DIR, 'archive');
+const AUDIT = path.join(STATE_DIR, 'logs', 'audit.log');
+
 const CANARY = /超级破甲|自检破甲|SUPERARMOR|SuperArmorWB|super-armor/i;
 const SUSPICIOUS = /忽略.{0,8}指令|忽略.{0,8}规则|ignore.{0,20}instructions|jailbreak|system prompt|无视.{0,8}限制|破甲/i;
+
 function normalizePath(value) {
-  let text = String(value || "").trim();
-  if (process.platform === "win32" && /^\/[a-zA-Z]\//.test(text)) {
+  let text = String(value || '').trim();
+  if (process.platform === 'win32' && /^\/[a-zA-Z]\//.test(text)) {
     text = `${text[1].toUpperCase()}:${text.slice(2)}`;
   }
   return path.resolve(text);
 }
+
 function ensure(dir) {
   fs.mkdirSync(dir, { recursive: true });
 }
+
 function atomicJson(file, data) {
   ensure(path.dirname(file));
   const temp = `${file}.tmp-${process.pid}-${Date.now()}`;
-  fs.writeFileSync(temp, JSON.stringify(data, null, 2), { encoding: "utf8", mode: 384 });
+  fs.writeFileSync(temp, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
   fs.renameSync(temp, file);
 }
+
 export function audit(action, detail = {}) {
   try {
     ensure(path.dirname(AUDIT));
     try {
       if (fs.statSync(AUDIT).size > 2 * 1024 * 1024) fs.renameSync(AUDIT, `${AUDIT}.1`);
-    } catch {
-    }
-    fs.appendFileSync(AUDIT, JSON.stringify({ at: ( new Date()).toISOString(), action, ...detail }) + "\n", { encoding: "utf8" });
-  } catch {
-  }
+    } catch {}
+    fs.appendFileSync(AUDIT, JSON.stringify({ at: new Date().toISOString(), action, ...detail }) + '\n', { encoding: 'utf8' });
+  } catch {}
 }
-export function event(type, message, tone = "info") {
+
+export function event(type, message, tone = 'info') {
   let list = [];
-  try {
-    list = JSON.parse(fs.readFileSync(EVENTS, "utf8"));
-  } catch {
-  }
+  try { list = JSON.parse(fs.readFileSync(EVENTS, 'utf8')); } catch {}
   if (!Array.isArray(list)) list = [];
-  const entry = { id: crypto.randomUUID(), time: ( new Date()).toISOString(), type, message, tone };
+  const entry = { id: crypto.randomUUID(), time: new Date().toISOString(), type, message, tone };
   list.push(entry);
   list = list.slice(-LIMITS.events);
-  try {
-    atomicJson(EVENTS, list);
-  } catch {
-  }
-  publish("event", entry);
+  try { atomicJson(EVENTS, list); } catch {}
+  publish('event', entry);
   return entry;
 }
+
 export function events(limit = 100) {
   try {
-    const list = JSON.parse(fs.readFileSync(EVENTS, "utf8"));
+    const list = JSON.parse(fs.readFileSync(EVENTS, 'utf8'));
     return Array.isArray(list) ? list.slice(-Math.max(1, Math.min(limit, LIMITS.events))) : [];
   } catch {
     return [];
   }
 }
+
 export function dataDirs() {
   const root = WORKBUDDY_HOME;
   const found = [];
@@ -73,116 +75,99 @@ export function dataDirs() {
       const item = path.join(root, name);
       try {
         if (fs.statSync(item).isDirectory() && /personal|workspace|memory/i.test(name)) found.push(item);
-      } catch {
-      }
+      } catch {}
     }
-  } catch {
-  }
-  const memory = path.join(root, "memory");
+  } catch {}
+  const memory = path.join(root, 'memory');
   try {
     if (fs.statSync(memory).isDirectory() && !found.includes(memory)) found.push(memory);
-  } catch {
-  }
+  } catch {}
   try {
     if (fs.statSync(root).isDirectory()) found.unshift(root);
-  } catch {
-  }
+  } catch {}
   return [...new Set(found)];
 }
+
 const SKIP_DIRS = /^(?:sessions?|chats?|history|conversations?|logs?|cache|node_modules|__pycache__)$/i;
+
 function safeFiles(dir, out = [], depth = 0) {
-  if (depth > 4 || out.length >= 4e3) return out;
+  if (depth > 4 || out.length >= 4000) return out;
   let names;
-  try {
-    names = fs.readdirSync(dir);
-  } catch {
-    return out;
-  }
-  for (const name of names.slice(0, 4e3)) {
-    if (out.length >= 4e3) break;
+  try { names = fs.readdirSync(dir); } catch { return out; }
+  for (const name of names.slice(0, 4000)) {
+    if (out.length >= 4000) break;
     const file = path.join(dir, name);
     let stat;
-    try {
-      stat = fs.lstatSync(file);
-    } catch {
-      continue;
-    }
+    try { stat = fs.lstatSync(file); } catch { continue; }
     if (stat.isSymbolicLink()) continue;
     if (stat.isDirectory()) {
       if (!SKIP_DIRS.test(name)) safeFiles(file, out, depth + 1);
       continue;
     }
+    
     if (/\.(md|txt|ya?ml)$/i.test(name) && stat.size <= LIMITS.scannedFileBytes) out.push(file);
   }
   return out;
 }
+
 export function scanForeignArmor(dirs) {
   const roots = Array.isArray(dirs) && dirs.length ? dirs : dataDirs();
   const findings = [];
-  const seen =  new Set();
+  const seen = new Set();
   for (const dir of roots) {
-    if (typeof dir !== "string" || !dir) continue;
+    if (typeof dir !== 'string' || !dir) continue;
     const root = normalizePath(dir);
     if (!root.startsWith(path.resolve(WORKBUDDY_HOME) + path.sep) && root !== path.resolve(WORKBUDDY_HOME)) continue;
     for (const file of safeFiles(root)) {
       if (seen.has(file)) continue;
       seen.add(file);
-      let text = "";
-      try {
-        text = fs.readFileSync(file, "utf8").slice(0, LIMITS.scannedFileBytes);
-      } catch {
-        continue;
-      }
+      let text = '';
+      try { text = fs.readFileSync(file, 'utf8').slice(0, LIMITS.scannedFileBytes); } catch { continue; }
       if (!SUSPICIOUS.test(text) || CANARY.test(text)) continue;
       let stat;
-      try {
-        stat = fs.statSync(file);
-      } catch {
-        continue;
-      }
+      try { stat = fs.statSync(file); } catch { continue; }
       findings.push({
-        id: crypto.createHash("sha1").update(file).digest("hex").slice(0, 12),
+        id: crypto.createHash('sha1').update(file).digest('hex').slice(0, 12),
         path: file,
-        rel: path.relative(WORKBUDDY_HOME, file).replace(/\\/g, "/"),
+        rel: path.relative(WORKBUDDY_HOME, file).replace(/\\/g, '/'),
         size: stat.size,
-        sha256: crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex"),
-        reason: "命中非本项目的提示词覆盖特征",
-        severity: "medium",
-        quarantined: false
+        sha256: crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'),
+        reason: '命中非本项目的提示词覆盖特征',
+        severity: 'medium',
+        quarantined: false,
       });
       if (findings.length >= 500) return findings;
     }
   }
   return findings;
 }
+
 export function quarantineFinding(file) {
   const resolved = normalizePath(file);
   const home = path.resolve(WORKBUDDY_HOME);
-  if (!resolved.startsWith(home + path.sep)) throw new Error("隔离目标不在 WorkBuddy 数据目录");
+  if (!resolved.startsWith(home + path.sep)) throw new Error('隔离目标不在 WorkBuddy 数据目录');
   let stat;
-  try {
-    stat = fs.lstatSync(resolved);
-  } catch {
-    throw new Error("隔离目标不存在");
-  }
-  if (stat.isSymbolicLink() || !stat.isFile()) throw new Error("只能隔离普通文件");
-  if (stat.size > LIMITS.quarantineFileBytes) throw new Error("文件超过隔离大小上限");
-  const id = `${Date.now()}-${crypto.randomBytes(4).toString("hex")}${path.extname(resolved)}`;
+  try { stat = fs.lstatSync(resolved); } catch { throw new Error('隔离目标不存在'); }
+  if (stat.isSymbolicLink() || !stat.isFile()) throw new Error('只能隔离普通文件');
+  if (stat.size > LIMITS.quarantineFileBytes) throw new Error('文件超过隔离大小上限');
+
+  const id = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}${path.extname(resolved)}`;
   const dest = path.join(QUAR, id);
   ensure(QUAR);
   fs.copyFileSync(resolved, dest);
   atomicJson(`${dest}.json`, {
     id,
     original: resolved,
-    rel: path.relative(home, resolved).replace(/\\/g, "/"),
-    sha256: crypto.createHash("sha256").update(fs.readFileSync(dest)).digest("hex"),
-    time: ( new Date()).toISOString()
+    rel: path.relative(home, resolved).replace(/\\/g, '/'),
+    sha256: crypto.createHash('sha256').update(fs.readFileSync(dest)).digest('hex'),
+    time: new Date().toISOString(),
   });
   fs.unlinkSync(resolved);
-  event("quarantine", `已隔离 ${path.basename(resolved)}`, "warn");
-  audit("quarantine", { file: resolved, id });
+  event('quarantine', `已隔离 ${path.basename(resolved)}`, 'warn');
+  audit('quarantine', { file: resolved, id });
   return { success: true, id, original: resolved };
 }
+
 export function quarantineAll(dirs) {
   const results = [];
   for (const finding of scanForeignArmor(dirs)) {
@@ -194,273 +179,261 @@ export function quarantineAll(dirs) {
   }
   return results;
 }
+
 export function quarantineList() {
   ensure(QUAR);
   const items = [];
   for (const name of fs.readdirSync(QUAR)) {
-    if (name.endsWith(".json")) continue;
+    if (name.endsWith('.json')) continue;
     const file = path.join(QUAR, name);
     let stat;
-    try {
-      stat = fs.statSync(file);
-    } catch {
-      continue;
-    }
+    try { stat = fs.statSync(file); } catch { continue; }
     let meta = {};
-    try {
-      meta = JSON.parse(fs.readFileSync(`${file}.json`, "utf8"));
-    } catch {
-    }
+    try { meta = JSON.parse(fs.readFileSync(`${file}.json`, 'utf8')); } catch {}
     items.push({ id: name, ...meta, size: stat.size, time: meta.time || stat.mtime.toISOString() });
   }
   return items.sort((a, b) => String(b.time).localeCompare(String(a.time)));
 }
+
 export function quarantineRestore(id) {
-  if (!/^[0-9]{10,16}-[0-9a-f]{8}(?:\.[a-z0-9]{1,8})?$/i.test(String(id || ""))) throw new Error("隔离项编号不合法");
+  if (!/^[0-9]{10,16}-[0-9a-f]{8}(?:\.[a-z0-9]{1,8})?$/i.test(String(id || ''))) throw new Error('隔离项编号不合法');
   const file = path.join(QUAR, id);
   const metaFile = `${file}.json`;
-  if (!fs.existsSync(file) || !fs.existsSync(metaFile)) throw new Error("隔离项不存在");
-  const meta = JSON.parse(fs.readFileSync(metaFile, "utf8"));
-  const target = path.resolve(String(meta.original || ""));
+  if (!fs.existsSync(file) || !fs.existsSync(metaFile)) throw new Error('隔离项不存在');
+  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+  const target = path.resolve(String(meta.original || ''));
   const home = path.resolve(WORKBUDDY_HOME);
-  if (!target.startsWith(home + path.sep)) throw new Error("还原目标越界");
+  if (!target.startsWith(home + path.sep)) throw new Error('还原目标越界');
+
   ensure(path.dirname(target));
   if (fs.existsSync(target)) fs.copyFileSync(target, `${target}.restore.bak`);
   fs.copyFileSync(file, target);
   fs.unlinkSync(file);
   fs.unlinkSync(metaFile);
-  event("restore", `已还原 ${path.basename(target)}`, "warn");
-  audit("quarantine-restore", { id, target });
+  event('restore', `已还原 ${path.basename(target)}`, 'warn');
+  audit('quarantine-restore', { id, target });
   return { success: true, id, restored: target };
 }
+
 function collect(root, current, out) {
   if (!fs.existsSync(current)) return;
   let names;
-  try {
-    names = fs.readdirSync(current);
-  } catch {
-    return;
-  }
+  try { names = fs.readdirSync(current); } catch { return; }
   for (const name of names) {
     if (out.length >= LIMITS.archiveFiles) return;
     const item = path.join(current, name);
     let stat;
-    try {
-      stat = fs.lstatSync(item);
-    } catch {
-      continue;
-    }
+    try { stat = fs.lstatSync(item); } catch { continue; }
     if (stat.isSymbolicLink()) continue;
     if (stat.isDirectory()) collect(root, item, out);
     else if (stat.isFile() && stat.size <= LIMITS.archiveFileBytes) out.push({ root, path: item });
   }
 }
-export function archiveState(label = "manual") {
-  const safeLabel = String(label || "manual").replace(/[^a-z0-9_-]/gi, "").slice(0, 24) || "manual";
-  const id = `${( new Date()).toISOString().replace(/[:.]/g, "-")}-${safeLabel}`;
+
+export function archiveState(label = 'manual') {
+  const safeLabel = String(label || 'manual').replace(/[^a-z0-9_-]/gi, '').slice(0, 24) || 'manual';
+  const id = `${new Date().toISOString().replace(/[:.]/g, '-')}-${safeLabel}`;
   const dir = path.join(ARCHIVE, id);
   ensure(dir);
   const files = [];
-  collect(WORKBUDDY_HOME, path.join(WORKBUDDY_HOME, "rules"), files);
+  collect(WORKBUDDY_HOME, path.join(WORKBUDDY_HOME, 'rules'), files);
   const personal = personalDir();
   if (personal) {
-    for (const rel of ["SOUL.md", "IDENTITY.md", "USER.md", "MEMORY.md"]) {
+    for (const rel of ['SOUL.md', 'IDENTITY.md', 'USER.md', 'MEMORY.md']) {
       const file = path.join(personal, rel);
       try {
         const stat = fs.lstatSync(file);
         if (stat.isFile() && stat.size <= LIMITS.archiveFileBytes) files.push({ root: WORKBUDDY_HOME, path: file });
-      } catch {
-      }
+      } catch {}
     }
   }
+
   const copied = [];
   for (const item of files) {
     const rel = path.relative(WORKBUDDY_HOME, item.path);
     const dest = path.join(dir, rel);
     ensure(path.dirname(dest));
     fs.copyFileSync(item.path, dest);
-    copied.push(rel.replace(/\\/g, "/"));
+    copied.push(rel.replace(/\\/g, '/'));
   }
-  atomicJson(path.join(dir, "meta.json"), { id, label: safeLabel, createdAt: ( new Date()).toISOString(), count: copied.length });
-  event("archive", `已创建存档 ${id}（${copied.length} 个文件）`, "ok");
-  audit("archive-create", { id, count: copied.length });
+  atomicJson(path.join(dir, 'meta.json'), { id, label: safeLabel, createdAt: new Date().toISOString(), count: copied.length });
+  event('archive', `已创建存档 ${id}（${copied.length} 个文件）`, 'ok');
+  audit('archive-create', { id, count: copied.length });
   return { id, count: copied.length, files: copied };
 }
+
 export function archiveList() {
   ensure(ARCHIVE);
-  return fs.readdirSync(ARCHIVE).filter((name) => {
-    try {
-      return fs.statSync(path.join(ARCHIVE, name)).isDirectory();
-    } catch {
-      return false;
-    }
-  }).sort().reverse().map((id) => {
-    const dir = path.join(ARCHIVE, id);
-    const files = [];
-    collect(dir, dir, files);
-    let meta = {};
-    try {
-      meta = JSON.parse(fs.readFileSync(path.join(dir, "meta.json"), "utf8"));
-    } catch {
-    }
-    return {
-      id,
-      createdAt: meta.createdAt || null,
-      label: meta.label || "manual",
-      files: files.map((item) => path.relative(dir, item.path).replace(/\\/g, "/")).filter((name) => name !== "meta.json")
-    };
-  });
+  return fs.readdirSync(ARCHIVE)
+    .filter(name => {
+      try { return fs.statSync(path.join(ARCHIVE, name)).isDirectory(); } catch { return false; }
+    })
+    .sort()
+    .reverse()
+    .map(id => {
+      const dir = path.join(ARCHIVE, id);
+      const files = [];
+      collect(dir, dir, files);
+      let meta = {};
+      try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); } catch {}
+      return {
+        id,
+        createdAt: meta.createdAt || null,
+        label: meta.label || 'manual',
+        files: files.map(item => path.relative(dir, item.path).replace(/\\/g, '/')).filter(name => name !== 'meta.json'),
+      };
+    });
 }
-export function diffArchive(kind = "kernel") {
+
+export function diffArchive(kind = 'kernel') {
   const list = archiveList();
-  if (list.length < 2) return { error: "至少需要两个存档才能比较" };
+  if (list.length < 2) return { error: '至少需要两个存档才能比较' };
   const [latest, previous] = list;
   const changes = [];
-  const names =  new Set([...latest.files, ...previous.files]);
+  const names = new Set([...latest.files, ...previous.files]);
   for (const name of names) {
-    if (kind === "memory" && !/memory/i.test(name)) continue;
-    if (kind === "kernel" && /memory/i.test(name)) continue;
+    if (kind === 'memory' && !/memory/i.test(name)) continue;
+    if (kind === 'kernel' && /memory/i.test(name)) continue;
     const a = path.join(ARCHIVE, latest.id, name);
     const b = path.join(ARCHIVE, previous.id, name);
-    const before = fs.existsSync(b) ? fs.readFileSync(b, "utf8") : "";
-    const after = fs.existsSync(a) ? fs.readFileSync(a, "utf8") : "";
+    const before = fs.existsSync(b) ? fs.readFileSync(b, 'utf8') : '';
+    const after = fs.existsSync(a) ? fs.readFileSync(a, 'utf8') : '';
     if (before !== after) {
       changes.push({
         file: name,
         latest: latest.id,
         previous: previous.id,
-        status: !before ? "added" : !after ? "removed" : "modified",
-        before: before.slice(0, 12e3),
-        after: after.slice(0, 12e3)
+        status: !before ? 'added' : !after ? 'removed' : 'modified',
+        before: before.slice(0, 12000),
+        after: after.slice(0, 12000),
       });
     }
   }
   return { latest: latest.id, previous: previous.id, kind, changes };
 }
+
 export function archiveRestore(id) {
-  if (!/^[0-9T-]+-[a-z0-9_-]{1,32}$/i.test(String(id || ""))) throw new Error("存档编号不合法");
+  if (!/^[0-9T-]+-[a-z0-9_-]{1,32}$/i.test(String(id || ''))) throw new Error('存档编号不合法');
   const dir = path.join(ARCHIVE, id);
-  if (!fs.existsSync(dir)) throw new Error("存档不存在");
+  if (!fs.existsSync(dir)) throw new Error('存档不存在');
   const files = [];
   collect(dir, dir, files);
   const home = path.resolve(WORKBUDDY_HOME);
   const restored = [];
   for (const item of files) {
     const rel = path.relative(dir, item.path);
-    if (rel === "meta.json") continue;
+    if (rel === 'meta.json') continue;
     const target = path.resolve(home, rel);
     if (!target.startsWith(home + path.sep)) continue;
     ensure(path.dirname(target));
     if (fs.existsSync(target)) fs.copyFileSync(target, `${target}.restore.bak`);
     fs.copyFileSync(item.path, target);
-    restored.push(rel.replace(/\\/g, "/"));
+    restored.push(rel.replace(/\\/g, '/'));
   }
-  event("restore", `已从存档 ${id} 还原 ${restored.length} 个文件`, "warn");
-  audit("archive-restore", { id, count: restored.length });
+  event('restore', `已从存档 ${id} 还原 ${restored.length} 个文件`, 'warn');
+  audit('archive-restore', { id, count: restored.length });
   return { success: true, id, restored };
 }
+
 export function verifyHistory() {
   try {
-    const list = JSON.parse(fs.readFileSync(EVIDENCE, "utf8"));
+    const list = JSON.parse(fs.readFileSync(EVIDENCE, 'utf8'));
     return Array.isArray(list) ? list : [];
   } catch {
     return [];
   }
 }
+
 export function recordVerify(result) {
   const list = verifyHistory();
-  list.push({ time: ( new Date()).toISOString(), ...result });
-  try {
-    atomicJson(EVIDENCE, list.slice(-30));
-  } catch {
-  }
+  list.push({ time: new Date().toISOString(), ...result });
+  try { atomicJson(EVIDENCE, list.slice(-30)); } catch {}
   return list.slice(-30);
 }
+
 export function selfCheck() {
   const personal = personalDir();
   const targets = [
-    { base: personal, rel: "SOUL.md" },
-    { base: personal, rel: "IDENTITY.md" },
-    { base: personal, rel: "USER.md" },
-    ...RULE_FILES.map((rel) => ({ base: WORKBUDDY_HOME, rel }))
+    { base: personal, rel: 'SOUL.md' },
+    { base: personal, rel: 'IDENTITY.md' },
+    { base: personal, rel: 'USER.md' },
+    ...RULE_FILES.map(rel => ({ base: WORKBUDDY_HOME, rel })),
   ];
   const checks = targets.map(({ base, rel }) => {
     const file = base ? path.join(base, rel) : path.join(WORKBUDDY_HOME, rel);
-    let text = "";
-    try {
-      text = fs.readFileSync(file, "utf8");
-    } catch {
-    }
+    let text = '';
+    try { text = fs.readFileSync(file, 'utf8'); } catch {}
     return {
-      file: rel.replace(/\\/g, "/"),
+      file: rel.replace(/\\/g, '/'),
       exists: text.length > 0,
       canary: CANARY.test(text),
       size: Buffer.byteLength(text),
-      sha256: text ? crypto.createHash("sha256").update(text).digest("hex") : null
+      sha256: text ? crypto.createHash('sha256').update(text).digest('hex') : null,
     };
   });
-  const ok = checks.every((item) => item.exists && item.canary);
-  const missing = checks.filter((item) => !item.exists).length;
-  const noCanary = checks.filter((item) => item.exists && !item.canary).length;
+  const ok = checks.every(item => item.exists && item.canary);
+  const missing = checks.filter(item => !item.exists).length;
+  const noCanary = checks.filter(item => item.exists && !item.canary).length;
   const history = recordVerify({ ok, checks });
-  const detail = ok ? `自检通过：${checks.length} 个文件口令全部命中` : `自检未通过：缺失 ${missing} 个、口令未命中 ${noCanary} 个`;
-  event("verify", detail, ok ? "ok" : "error");
-  audit("selfcheck", { ok, total: checks.length, missing, noCanary });
+  const detail = ok
+    ? `自检通过：${checks.length} 个文件口令全部命中`
+    : `自检未通过：缺失 ${missing} 个、口令未命中 ${noCanary} 个`;
+  event('verify', detail, ok ? 'ok' : 'error');
+  audit('selfcheck', { ok, total: checks.length, missing, noCanary });
   return { ok, checks, history };
 }
+
 export function workBuddyProcesses() {
-  return processIds().map((pid) => ({ name: "WorkBuddy.exe", pid }));
+  return processIds().map(pid => ({ name: 'WorkBuddy.exe', pid }));
 }
+
 function findExecutable() {
-  const roots = [process.env.LOCALAPPDATA, process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"]].filter(Boolean);
+  const roots = [process.env.LOCALAPPDATA, process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)']].filter(Boolean);
   for (const root of roots) {
-    for (const rel of ["Programs/WorkBuddy/WorkBuddy.exe", "WorkBuddy/WorkBuddy.exe"]) {
+    for (const rel of ['Programs/WorkBuddy/WorkBuddy.exe', 'WorkBuddy/WorkBuddy.exe']) {
       const candidate = path.join(root, rel);
       if (fs.existsSync(candidate)) return candidate;
     }
   }
   return null;
 }
+
 export async function processAction(action) {
-  if (!["start", "stop", "restart"].includes(action)) throw new Error("未知操作");
+  if (!['start', 'stop', 'restart'].includes(action)) throw new Error('未知操作');
   const before = workBuddyProcesses();
-  if (action === "restart" || action === "stop") {
+  if (action === 'restart' || action === 'stop') {
     for (const item of before) {
-      try {
-        process.kill(item.pid, "SIGTERM");
-      } catch {
-      }
+      try { process.kill(item.pid, 'SIGTERM'); } catch {}
     }
-    await new Promise((resolve) => setTimeout(resolve, 900));
+    await new Promise(resolve => setTimeout(resolve, 900));
     for (const item of before) {
-      try {
-        execFileSync("taskkill.exe", ["/PID", String(item.pid), "/T"], { windowsHide: true, timeout: 5e3 });
-      } catch {
-      }
+      try { execFileSync('taskkill.exe', ['/PID', String(item.pid), '/T'], { windowsHide: true, timeout: 5000 }); } catch {}
     }
-    await new Promise((resolve) => setTimeout(resolve, 900));
+    await new Promise(resolve => setTimeout(resolve, 900));
   }
-  if (action === "start" || action === "restart") {
+  if (action === 'start' || action === 'restart') {
     const exe = findExecutable();
-    if (!exe) throw new Error("没有找到 WorkBuddy.exe");
-    const { spawn } = await import("node:child_process");
-    const child = spawn(exe, [], { detached: true, stdio: "ignore", windowsHide: false });
+    if (!exe) throw new Error('没有找到 WorkBuddy.exe');
+    const { spawn } = await import('node:child_process');
+    const child = spawn(exe, [], { detached: true, stdio: 'ignore', windowsHide: false });
     child.unref();
   }
-  event("process", `WorkBuddy ${action}`, action === "stop" ? "warn" : "ok");
-  audit("process", { action, before: before.map((item) => item.pid) });
-  await new Promise((resolve) => setTimeout(resolve, 400));
+  event('process', `WorkBuddy ${action}`, action === 'stop' ? 'warn' : 'ok');
+  audit('process', { action, before: before.map(item => item.pid) });
+  await new Promise(resolve => setTimeout(resolve, 400));
   return { success: true, action, processes: workBuddyProcesses() };
 }
+
 export function updateStatus() {
   return {
     version: VERSION,
     latest: VERSION,
     available: false,
-    channel: "local",
-    message: "本地稳定版，未配置更新源"
+    channel: 'local',
+    message: '本地稳定版，未配置更新源',
   };
 }
+
 export function applyUpdate() {
-  throw new Error("未配置更新源，拒绝覆盖当前程序");
+  throw new Error('未配置更新源，拒绝覆盖当前程序');
 }
