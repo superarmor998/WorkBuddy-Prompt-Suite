@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用问题 / 交流
+    url: https://github.com/superarmor998/WorkBuddy-Prompt-Suite/discussions
+    about: 不确定是不是 bug、想问问用法，先到 Discussions。
+  - name: 安全问题
+    url: https://github.com/superarmor998/WorkBuddy-Prompt-Suite/security/advisories/new
+    about: 请勿公开提 issue，按 SECURITY.md 私下报告。

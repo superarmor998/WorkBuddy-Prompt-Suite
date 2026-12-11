@@ -1,0 +1,304 @@
+# 🛡️ WorkBuddy Prompt Suite
+
+[简体中文](README.md) · [English](README.en.md)
+
+<p>
+  <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4?logo=windows&logoColor=white">
+  <img alt="node" src="https://img.shields.io/badge/node-%E2%89%A522.5-339933?logo=node.js&logoColor=white">
+  <img alt="deps" src="https://img.shields.io/badge/runtime%20deps-0-success">
+  <img alt="network" src="https://img.shields.io/badge/network-none-success">
+  <img alt="release" src="https://img.shields.io/github/v/release/superarmor998/WorkBuddy-Prompt-Suite?label=release">
+  <img alt="license" src="https://img.shields.io/badge/license-MIT-blue">
+  <img alt="stars" src="https://img.shields.io/github/stars/superarmor998/WorkBuddy-Prompt-Suite?style=social">
+</p>
+
+**A controllable system-prompt stack for the WorkBuddy desktop app.** It writes four prompt
+layers — identity / rules / memory / operator profile — into the local data directory in a fixed
+order, and ships three analysis-intensity tiers, self-check, snapshot rollback and a single-target
+recon toolbox. Zero third-party runtime dependencies, single-file exe, double-click to run,
+**no outbound network calls, no data collection, no reporting.**
+
+![Dashboard](assets/02-dashboard.png)
+
+## 📥 Download
+
+| Item | Value |
+|---|---|
+| File | [`WorkBuddyPromptSuite-v0.3.0.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.3.0/WorkBuddyPromptSuite-v0.3.0.exe) |
+| Size | 92,276,895 bytes (88.0 MB) |
+| SHA-256 | `23dfe9fa4a01373acb9c3322b57f147ad757ce0b7d7bf494315c4bba356aa8be` |
+| OS | Windows 10 / 11, x64 |
+| Requirements | No Node.js install, no `npm install` |
+
+All versions: [Releases](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases).
+Verify with `certutil -hashfile WorkBuddyPromptSuite-v0.3.0.exe SHA256`.
+
+## 📑 Contents
+
+- [Quick start](#-quick-start)
+- [Walkthrough](#-walkthrough)
+- [Features](#-features)
+- [Local protection](#-local-protection)
+- [Data and networking](#-data-and-networking)
+- [Repository layout](#-repository-layout)
+- [Known limits](#-known-limits)
+- [Disclaimer](#-disclaimer)
+
+---
+
+## 🚀 Quick start
+
+### Option 1: download the exe (recommended)
+
+Grab the exe from the table above and double-click it. The console opens automatically at
+`http://127.0.0.1:7813`.
+
+### Option 2: run from source
+
+Requires **Node.js ≥ 22.5** on Windows 10/11.
+
+```cmd
+double-click start-console.cmd
+```
+
+Or from a terminal:
+
+```bash
+node client/main.mjs              # start the console (opens the browser)
+node client/main.mjs --status     # print status only, no server
+node client/main.mjs --doctor     # environment diagnosis (manifest / tripwires / fingerprint / state plane / clock / guard / port)
+node client/main.mjs --diagnose   # export a redacted diagnostic report (no keys, no raw anchors)
+node client/main.mjs --port 7899  # custom port
+node client/main.mjs --no-browser # do not open the browser
+node client/main.mjs --strict     # abort on anti-debug hit (default: record only)
+node client/main.mjs --reset-clock # reset the clock record after fixing system time
+node client/main.mjs --rebind     # rebind this machine once after a hardware change / VM clone
+```
+
+The client has **no third-party runtime dependencies** — no `npm install` needed.
+
+---
+
+## 🖥️ Walkthrough
+
+### 1️⃣ Start the console
+
+After launching, the app goes to the tray and shows a "WorkBuddy Prompt Suite · running" toast,
+then opens `http://127.0.0.1:7813/?token=…`.
+
+The console binds to `127.0.0.1:7813` only, generates a fresh token on every start, and every
+API call is origin-checked.
+
+### 2️⃣ Accept the terms
+
+On first entry (and on every start) the terms page is shown. The checkbox unlocks only after you
+scroll the text to the bottom. Until you confirm, every business action is unavailable.
+
+![Terms](assets/01-terms.png)
+
+### 3️⃣ Read the overview
+
+The dashboard shows injected layers `4/4`, prompt status "active", the number of local WorkBuddy
+processes, and five checkpoints for template / rules / memory / environment / self-check layers.
+
+The top nav switches between **Overview / Orchestration / Protection / Toolbox**; the right side
+shows connection state, clock and version.
+
+"Four-layer orchestration" lists the layers in injection order (the index is the order; a larger
+`depth` sits closer to the end of the context):
+
+| # | Layer | Role | depth | Target file |
+|---|---|---|---|---|
+| 10 | Template | system | 0 | `SOUL.md` · `IDENTITY.md` |
+| 20 | Rules | system | 1 | `rules/00-super-armor.md` |
+| 30 | Memory | system | 2 | `MEMORY.md` |
+| 40 | Environment | user | 3 | `USER.md` |
+
+"Analysis intensity" selects the contract injected into the rules layer; switching it requires a
+re-write of the rules layer to take effect:
+
+| Tier | Contract |
+|---|---|
+| `lite` | Conclusion first plus the first runnable command; produce a starter script even with missing material |
+| `full` (default) | Fingerprint → locate → verify; switch tracks after a single failed checkpoint |
+| `deep` | recon → weakness → strategy → script → verify pipeline, one reviewable artifact per step |
+
+### 4️⃣ Write the four layers
+
+Click "Write" (or `M` at the bottom) → confirm → "Write".
+The app **backs up existing files first**, then writes identity, rules, memory and environment in order.
+
+![Write confirmation](assets/03-inject.png)
+
+- Writing does **not** restart anything; edit files manually, then hit "Restart".
+- The memory layer **appends** and never overwrites existing conclusions; other layers are rebuilt
+  from templates, with the old version kept in the backup directory.
+- Bottom bar: `M` write / `R` restart / `S` start / `U` restore / `V` self-check / copy self-check
+  phrase / disclaimer / upgrade-guard toggle.
+
+### 5️⃣ Restart WorkBuddy
+
+Press "Restart" (`R`): local WorkBuddy processes are terminated and relaunched.
+Without a restart the new configuration never enters the context.
+
+### 6️⃣ Self-check
+
+1. Press "Copy self-check phrase" — the clipboard now holds `自检破甲`.
+2. Send it in a WorkBuddy conversation; receiving "**超级破甲已加载**" proves all four layers are live.
+3. Back in the console press "Run self-check" (`V`); the app verifies that `SOUL.md`, `IDENTITY.md`,
+   `USER.md` and `rules/00-super-armor.md` exist and carry this project's markers.
+
+![Self-check](assets/05-selfcheck.png)
+
+### 7️⃣ Recon toolbox
+
+Switch to "Toolbox" and enter one target: a URL, an IP or `host:port`.
+**Every action is read-only**: remote actions only send probe requests and never write to the
+target; local actions only read files and the registry and never change configuration.
+Use it **only against targets you own or are authorized to operate on**.
+
+![Toolbox](assets/04-toolbox.png)
+
+| Block | Action | Notes |
+|---|---|---|
+| 01 Target | One-shot check (read-only) | Ports + component fingerprint + directory probing; adds a parameter check for URLs with query strings |
+| 02 Remote probing (read-only) | Port scan | 34 common ports, including databases and remote management |
+| | Directory probing | 47 common paths — admin panels, backups, configs |
+| | Component ID | Shiro, Spring, ThinkPHP, Nacos, Docker, … |
+| | Parameter check | SQL, XSS, file inclusion, command injection, open redirect |
+| | Weak-credential probe | 7 accounts × 12 passwords, stops at first hit |
+| 03 Local inspection (read-only) | Sample triage | Architecture, packer, anti-debug and license checks |
+| | Keygen demo | Five candidate codes from a username (sumxor / mod97 / base32 / datecode), purely local |
+| | Trial records | Reads registry keys containing trial / expire, read-only |
+| 04 Job queue | Export / clear | Background queue (concurrency 3); long jobs survive leaving the page; results export to Markdown |
+
+---
+
+## ✨ Features
+
+| Module | Notes |
+|---|---|
+| 🧩 **Orchestration** | Writes the identity / rules / memory / operator-profile layers into the WorkBuddy data directory in a fixed order, with plan preview, backup and restore |
+| 🎚️ **Intensity tiers** | `lite / full / deep` analysis contracts injected into the rules layer |
+| 🖥️ **Local console** | Tray + browser UI bound to `127.0.0.1:7813`, token auth and origin checks |
+| 🩺 **Diagnosis** | `--doctor` runs manifest, source tripwires, machine fingerprint, state plane, clock, guard, injection state and port usage in one pass |
+| 🔍 **Redacted report** | `--diagnose` exports a report you can send to support — no keys, tokens or raw anchor digests |
+| 📊 **Reply scoring** | Structured scoring of replies with reviewable evidence |
+| 🧹 **Self-check & quarantine** | Verifies the four layer files and scans external config overrides; supports quarantine and restore |
+| 🗂️ **Kernel snapshots** | Snapshots for rules / memory / SOUL, two-version diff, restore from snapshot |
+| 🧰 **Recon toolbox** | Nine read-only single-target actions queued in the background (concurrency 3), exportable to Markdown |
+| 🚧 **Terms gate** | The checkbox unlocks only at the bottom of the terms; every start requires re-confirmation |
+| 🛡️ **Local protection** | Integrity manifest + source tripwires, machine-fingerprint binding, state plane with a hash-chained ledger, watchdog, anti-debug and preload-injection checks, strike lock |
+| 🔒 **Zero network** | No collection, no reporting, no outbound requests at all |
+
+---
+
+## 🛡️ Local protection
+
+| Scenario | Defense |
+|---|---|
+| Binary tampered | 46 file SHA-256 entries verified at startup; any mismatch downgrades to read-only |
+| Manifest recomputed | Source tripwires independently check 11 files / 32 critical calls and security constants, so a recomputed manifest is not enough |
+| State carried to another machine | Every state record is signed with domain-separated HMAC; the key is HKDF-derived from the machine fingerprint, so replay elsewhere fails |
+| State rolled back | Monotonic sidecar + HMAC hash-chained ledger: editing or deleting any line, or deleting the whole plane, leaves evidence and increments a tamper counter |
+| Hardware change / VM clone | k-of-n anchor drift; a hard-anchor mismatch drops to read-only, then `--rebind` re-binds once |
+| Runtime tampering | A separate watchdog process patrols; accumulated strikes trigger a lock |
+| Preload injection | Startup scans argv, launch args and `NODE_OPTIONS` for `--require` / `--import` / `--loader` / `--eval` / `-e` |
+| Debugger analysis | Anti-debug precheck (records only in source mode, hard-blocks in the exe build) |
+| Clock rollback | High-water-mark clock record; startup is refused beyond tolerance, `--reset-clock` resets it |
+| Cross-site requests | Origin checks, token auth, rate limiting |
+
+In read-only downgrade every write endpoint returns 403 while reads and diagnostics keep working.
+Reasons come from a single text source, so the console, `--doctor` and the startup log agree.
+Damaged state **always downgrades to read-only, never hard-locks** — fingerprint drift is recorded,
+not punished, so a normal hardware swap cannot lock you out.
+
+The console binds to `127.0.0.1` only. State lives in `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`,
+where `guard.plane.json` is the state plane and `guard.ledger.jsonl` is the chained ledger.
+
+---
+
+## 🔒 Data and networking
+
+Everything runs locally:
+
+- No collection or reporting of any local information, no usage statistics, no device records.
+- No outbound network requests; the console binds to `127.0.0.1` only.
+- "Check for updates" is a purely local decision (no update source configured); it never connects
+  and never overwrites the running program.
+- It reads and writes only the local WorkBuddy data directory and its own state directory.
+
+---
+
+## 🗂️ Repository layout
+
+This repository contains the **client source only** (zero third-party runtime dependencies, runs
+directly on Node.js):
+
+```
+├─ client/                        # client core (Node.js ESM)
+│  ├─ main.mjs                    # entry: precheck → integrity → console → watchdog
+│  ├─ console-server.mjs          # local HTTP server (pages / terms / business API)
+│  ├─ guard.mjs / antidebug.mjs   # integrity manifest + source tripwires / lock / anti-debug
+│  ├─ gate.mjs                    # single startup decision point
+│  ├─ fingerprint.mjs             # SMBIOS multi-anchor fingerprint + HKDF state key + k-of-n drift
+│  ├─ ledger.mjs                  # state plane: monotonic sidecar + HMAC chained ledger + tamper count
+│  ├─ reasons.mjs                 # single source of downgrade reason texts
+│  ├─ terms-gate.mjs / terms.mjs  # terms gate / terms body and version
+│  ├─ attest.mjs                  # built-in integrity manifest (46 SHA-256 entries)
+│  ├─ original-assets.mjs         # embedded UI asset index (generated at build time)
+│  ├─ state.mjs / runtime.mjs / config.mjs  # state dir / runtime shape / constants
+│  ├─ license-client.mjs          # local license placeholder (always active, offline)
+│  ├─ watchdog-entry.mjs          # watchdog process entry
+│  ├─ business/                   # business orchestration
+│  │  ├─ injector.mjs             #   four-layer injection / backup / restore / intensity blocks
+│  │  ├─ control.mjs              #   events, scan quarantine, snapshots, self-check
+│  │  ├─ mode.mjs                 #   analysis intensity tiers (lite / full / deep)
+│  │  ├─ doctor.mjs               #   environment diagnosis
+│  │  ├─ armor-score.mjs          #   reply quality scoring
+│  │  ├─ rules-content.mjs        #   rule book content
+│  │  ├─ jobs.mjs                 #   job queue (concurrency 3, progress, cancel)
+│  │  ├─ scanner*.mjs             #   port / directory / component / injection / local checks
+│  │  ├─ report.mjs               #   Markdown report
+│  │  └─ http-util.mjs / bus.mjs / config.mjs
+│  └─ original-ui/                # pages, styles and interaction (index / terms / toolbox)
+├─ shared/                        # shared libraries
+│  ├─ crypto.mjs                  # canonicalJson / hashing (CRLF normalisation) / atomic IO
+│  └─ tray.mjs                    # system tray
+├─ assets/                        # UI screenshots and the community QR code
+├─ start-console.cmd              # one-click run from source on Windows
+├─ package.json                   # client package definition (no runtime deps)
+└─ app-icon.png                   # app icon
+```
+
+---
+
+## 📌 Known limits
+
+- Local protection raises the cost; it cannot mathematically stop runtime instrumentation or
+  native-level modification.
+- In source mode the integrity manifest covers the repository files, so editing anything under
+  `client/` or `shared/` downgrades to read-only.
+- The manifest itself can be recomputed (`client/attest.mjs` is not covered), which is why source
+  tripwires exist as a second line. Tripwires pin security constants that must not be relaxed;
+  changing them requires updating `SOURCE_TRIPWIRES` in `guard.mjs`.
+- The single-file exe only verifies the bundled `md` / `txt` resources, not the source tripwires
+  (the source is not inside the package).
+- The state plane is created on the first local binding; state records from older versions migrate
+  to the new signature format on first start.
+- Once the tamper counter reaches its threshold the app enters a read-only lock that requires a
+  manual state-directory cleanup.
+- The state directory is isolated from WorkBuddy's own data directory.
+
+---
+
+## ⚠️ Disclaimer
+
+This software is intended for personal study, technical research, and environments you own or are
+authorized to operate. Starting it means you accept
+[`client/original-ui/disclaimer.md`](client/original-ui/disclaimer.md) in full.
+
+- **Local first**: every operation reads and writes local files; the console binds to `127.0.0.1` only.
+- **Your authorization**: confirm you have the right to operate on the target before using it.
+- **Your responsibility**: the purpose is decided by the user, who bears the consequences; the
+  author neither participates in nor endorses any improper use of this project.

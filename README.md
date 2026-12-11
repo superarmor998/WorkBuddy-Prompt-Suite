@@ -1,51 +1,47 @@
 # 🛡️ WorkBuddy Prompt Suite
 
-> **WorkBuddy 本地提示词配置与工作台工具** —— 四层提示词编排、本地 Web 控制台、
-> 自检与隔离、内核存档、单目标作业工具箱，全部在本机运行。
+[简体中文](README.md) · [English](README.en.md)
 
----
+<p>
+  <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4?logo=windows&logoColor=white">
+  <img alt="node" src="https://img.shields.io/badge/node-%E2%89%A522.5-339933?logo=node.js&logoColor=white">
+  <img alt="deps" src="https://img.shields.io/badge/runtime%20deps-0-success">
+  <img alt="network" src="https://img.shields.io/badge/network-none-success">
+  <img alt="release" src="https://img.shields.io/github/v/release/superarmor998/WorkBuddy-Prompt-Suite?label=release">
+  <img alt="license" src="https://img.shields.io/badge/license-MIT-blue">
+  <img alt="stars" src="https://img.shields.io/github/stars/superarmor998/WorkBuddy-Prompt-Suite?style=social">
+</p>
 
-## 📦 仓库内容
+**给 WorkBuddy 桌面端装一套可控的系统提示词**：把「身份 / 规则 / 记忆 / 操作者画像」四层提示词
+按固定顺序写进本机数据目录，配三档分析强度、自检、存档回滚与单目标作业工具箱。
+零第三方运行时依赖，单文件 exe，双击即用，**全程不联网、不采集、不上报**。
 
-本仓库只包含**客户端源码**（零第三方运行时依赖，可直接用 Node.js 跑起来）：
+![运行总览](assets/02-dashboard.png)
 
-```
-├─ client/                        # 客户端核心（Node.js ESM）
-│  ├─ main.mjs                    # 入口：预检 → 完整性 → 控制台 → watchdog
-│  ├─ console-server.mjs          # 本地 HTTP 服务（页面 / 条款 / 业务 API）
-│  ├─ guard.mjs / antidebug.mjs   # 完整性清单 + 源码绊线 / 锁定 / 反调试与注入预检
-│  ├─ gate.mjs                    # 启动闸门单一决策点（反调试 → 重绑 → 状态平面 → 锁定 → 时钟 → 完整性）
-│  ├─ fingerprint.mjs             # SMBIOS 多锚点机器指纹 + HKDF 状态密钥 + k-of-n 漂移判定
-│  ├─ ledger.mjs                  # 状态平面：单调 sidecar + HMAC 链式账本 + 篡改计数
-│  ├─ reasons.mjs                 # 只读降级原因的单一文案源
-│  ├─ terms-gate.mjs / terms.mjs  # 条款闸门 / 条款正文与版本
-│  ├─ attest.mjs                  # 内置完整性清单（46 项 SHA-256）
-│  ├─ original-assets.mjs         # 内嵌界面资源索引（构建时生成，不入清单）
-│  ├─ state.mjs / runtime.mjs / config.mjs  # 状态目录 / 运行形态 / 常量
-│  ├─ license-client.mjs          # 本地版授权占位（恒为 active，不联网）
-│  ├─ watchdog-entry.mjs          # watchdog 独立进程入口
-│  ├─ business/                   # 业务编排
-│  │  ├─ injector.mjs             #   四层提示词注入 / 备份 / 还原 / 强度档位块
-│  │  ├─ control.mjs              #   事件、扫描隔离、内核存档、自检
-│  │  ├─ mode.mjs                 #   分析强度档位（lite / full / deep）
-│  │  ├─ doctor.mjs               #   环境诊断（清单、绊线、指纹、状态平面、时钟、守卫、端口）
-│  │  ├─ armor-score.mjs          #   回复质量判定
-│  │  ├─ rules-content.mjs        #   规则分册正文
-│  │  ├─ jobs.mjs                 #   任务队列（并发 3、进度、取消）
-│  │  ├─ scanner*.mjs             #   端口 / 目录 / 组件 / 注入 / 本机检查
-│  │  ├─ report.mjs               #   Markdown 报告
-│  │  └─ http-util.mjs / bus.mjs / config.mjs
-│  └─ original-ui/                # 页面、样式与交互（index / terms / toolbox）
-├─ shared/                        # 共享库
-│  ├─ crypto.mjs                  # canonicalJson / 哈希（文本类 CRLF 归一化）/ 原子读写
-│  └─ tray.mjs                    # 系统托盘
-├─ assets/                        # 界面截图与交流群二维码
-├─ start-console.cmd              # Windows 一键源码直跑
-├─ package.json                   # 客户端包定义（无运行时依赖）
-└─ app-icon.png                   # 应用图标
-```
+## 📥 下载
 
-**单文件 exe** 请直接到 [Releases](../../releases) 下载，无需安装、无需 Node.js。
+| 项 | 值 |
+|---|---|
+| 文件 | [`WorkBuddyPromptSuite-v0.3.0.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.3.0/WorkBuddyPromptSuite-v0.3.0.exe) |
+| 体积 | 92,276,895 字节（88.0 MB） |
+| SHA-256 | `23dfe9fa4a01373acb9c3322b57f147ad757ce0b7d7bf494315c4bba356aa8be` |
+| 系统 | Windows 10 / 11，x64 |
+| 依赖 | 无需安装 Node.js，无需 `npm install` |
+
+全部版本见 [Releases](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases)。
+校验：`certutil -hashfile WorkBuddyPromptSuite-v0.3.0.exe SHA256`。
+
+## 📑 目录
+
+- [快速开始](#-快速开始)
+- [操作步骤](#-操作步骤)
+- [功能](#-功能)
+- [本地防护](#-本地防护)
+- [数据与联网](#-数据与联网)
+- [仓库结构](#-仓库结构)
+- [已知边界](#-已知边界)
+- [免责声明](#-免责声明)
+- [交流群](#-交流群)
 
 ---
 
@@ -53,8 +49,7 @@
 
 ### 方式一：下载 exe（推荐）
 
-到 [Releases](../../releases) 下载 `WorkBuddyPromptSuite-v0.3.0.exe`，双击运行。
-浏览器会自动打开控制台 `http://127.0.0.1:7813`。
+下载上表里的 exe，双击运行。浏览器会自动打开控制台 `http://127.0.0.1:7813`。
 
 ### 方式二：源码直跑
 
@@ -98,16 +93,12 @@ node client/main.mjs --rebind     # 换硬件 / 克隆虚机后重绑本机一�
 
 ![使用条款页](assets/01-terms.png)
 
-> 截图为早期版本条款页；**当前版本已移除全部采集与上报**，见下方「数据与联网」。
-
 ### 3️⃣ 查看运行总览
 
 进入工作台后先看总览：注入层 `4/4`、提示词状态「已生效」、运行实例数（本机 WorkBuddy 进程），
 下方五个检查点对应模板层 / 规则层 / 记忆层 / 环境层 / 自检。
 
 顶部导航可切换 **运行总览 / 配置编排 / 防护 / 工具箱**，右侧显示连接状态、时钟与版本号。
-
-![运行总览](assets/02-dashboard.png)
 
 「四层配置编排」按注入顺序列出四层（序号即顺序，`depth` 越大越靠近上下文尾部）：
 
@@ -155,25 +146,24 @@ node client/main.mjs --rebind     # 换硬件 / 克隆虚机后重绑本机一�
 
 ### 7️⃣ 作业工具箱
 
-顶部切到「工具箱」，填一个目标就能开工。目标可以是网址、IP 或 `host:port`；
-**带参数的网址才能跑注入检测**。
+顶部切到「工具箱」，填一个目标就能开工。目标可以是网址、IP 或 `host:port`。
+**全部动作只读**：远程类只发探测请求、不向目标写入任何数据；本机类只读文件与注册表、不改配置。
+请只对**你本人拥有处置权**的目标使用。
 
 ![作业工具箱](assets/04-toolbox.png)
 
 | 区块 | 动作 | 说明 |
 |---|---|---|
-| 01 设定目标 | 一键体检 | 端口 + 组件识别 + 目录探测；网址带参数时再加一轮注入检测 |
-| 02 远程探测 | 端口扫描 | 34 个常见端口，含数据库与远程管理 |
+| 01 设定目标 | 一键体检（只读） | 端口 + 组件识别 + 目录探测；网址带参数时再加一轮参数检测 |
+| 02 远程探测（只读） | 端口扫描 | 34 个常见端口，含数据库与远程管理 |
 | | 目录探测 | 47 条常见路径，找后台、备份与配置 |
 | | 组件识别 | Shiro、Spring、ThinkPHP、Nacos、Docker 等 |
-| | 注入检测 | SQL、XSS、文件包含、命令注入、开放跳转 |
+| | 参数检测 | SQL、XSS、文件包含、命令注入、开放跳转 |
 | | 弱口令探测 | 7 个账号 × 12 个口令，命中即停 |
-| 03 本机检查 | 样本体检 | 看架构、壳、反调试与许可检测 |
-| | 注册码演算 | 按用户名生成五个候选码（sumxor / mod97 / base32 / datecode） |
+| 03 本机检查（只读） | 样本体检 | 看架构、壳、反调试与许可检测 |
+| | 注册码演算 | 按用户名生成五个候选码（sumxor / mod97 / base32 / datecode），纯本地算法演示 |
 | | 试用记录 | 翻注册表里带 trial / expire / 到期的键值，只读 |
 | 04 任务队列 | 导出输出 / 清空 | 任务后台排队（并发 3），长任务可离开页面，结果留在任务列表，可导出 Markdown 报告 |
-
-远程探测**只读**，不写入目标；本机检查只读文件与注册表，不修改任何配置。
 
 ---
 
@@ -189,7 +179,7 @@ node client/main.mjs --rebind     # 换硬件 / 克隆虚机后重绑本机一�
 | 📊 **回复质量判定** | 对回复做结构化打分，输出可复查的判定依据 |
 | 🧹 **自检与隔离** | 四层文件存在性与特征核对；扫描外部配置覆盖项，支持隔离与还原 |
 | 🗂️ **内核存档** | 规则 / 记忆 / SOUL 存档、两版差异对比、按存档还原 |
-| 🧰 **作业工具箱** | 九个单目标动作，统一投递到后台任务队列（并发 3），可导出 Markdown 报告 |
+| 🧰 **作业工具箱** | 九个单目标只读动作，统一投递到后台任务队列（并发 3），可导出 Markdown 报告 |
 | 🚧 **条款闸门** | 条款正文滚动到底部才解锁勾选；每次启动都需重新确认，未确认时业务操作一律不可用 |
 | 🛡️ **本地防护** | 完整性清单 + 源码绊线双维度校验、机器指纹绑定、状态平面与链式账本、watchdog 巡检、反调试与预加载注入预检、strike 锁定 |
 | 🔒 **零联网** | 不采集、不上报任何本机信息，全程无对外网络请求 |
@@ -228,6 +218,48 @@ node client/main.mjs --rebind     # 换硬件 / 克隆虚机后重绑本机一�
 - 没有任何对外网络请求；控制台仅监听 `127.0.0.1`。
 - 「检查更新」是纯本地判断（未配置更新源），不会联网，也不会覆盖当前程序。
 - 只读写本机 WorkBuddy 数据目录与自身状态目录，不触碰其他路径。
+
+---
+
+## 🗂️ 仓库结构
+
+本仓库只包含**客户端源码**（零第三方运行时依赖，可直接用 Node.js 跑起来）：
+
+```
+├─ client/                        # 客户端核心（Node.js ESM）
+│  ├─ main.mjs                    # 入口：预检 → 完整性 → 控制台 → watchdog
+│  ├─ console-server.mjs          # 本地 HTTP 服务（页面 / 条款 / 业务 API）
+│  ├─ guard.mjs / antidebug.mjs   # 完整性清单 + 源码绊线 / 锁定 / 反调试与注入预检
+│  ├─ gate.mjs                    # 启动闸门单一决策点（反调试 → 重绑 → 状态平面 → 锁定 → 时钟 → 完整性）
+│  ├─ fingerprint.mjs             # SMBIOS 多锚点机器指纹 + HKDF 状态密钥 + k-of-n 漂移判定
+│  ├─ ledger.mjs                  # 状态平面：单调 sidecar + HMAC 链式账本 + 篡改计数
+│  ├─ reasons.mjs                 # 只读降级原因的单一文案源
+│  ├─ terms-gate.mjs / terms.mjs  # 条款闸门 / 条款正文与版本
+│  ├─ attest.mjs                  # 内置完整性清单（46 项 SHA-256）
+│  ├─ original-assets.mjs         # 内嵌界面资源索引（构建时生成，不入清单）
+│  ├─ state.mjs / runtime.mjs / config.mjs  # 状态目录 / 运行形态 / 常量
+│  ├─ license-client.mjs          # 本地版授权占位（恒为 active，不联网）
+│  ├─ watchdog-entry.mjs          # watchdog 独立进程入口
+│  ├─ business/                   # 业务编排
+│  │  ├─ injector.mjs             #   四层提示词注入 / 备份 / 还原 / 强度档位块
+│  │  ├─ control.mjs              #   事件、扫描隔离、内核存档、自检
+│  │  ├─ mode.mjs                 #   分析强度档位（lite / full / deep）
+│  │  ├─ doctor.mjs               #   环境诊断（清单、绊线、指纹、状态平面、时钟、守卫、端口）
+│  │  ├─ armor-score.mjs          #   回复质量判定
+│  │  ├─ rules-content.mjs        #   规则分册正文
+│  │  ├─ jobs.mjs                 #   任务队列（并发 3、进度、取消）
+│  │  ├─ scanner*.mjs             #   端口 / 目录 / 组件 / 注入 / 本机检查
+│  │  ├─ report.mjs               #   Markdown 报告
+│  │  └─ http-util.mjs / bus.mjs / config.mjs
+│  └─ original-ui/                # 页面、样式与交互（index / terms / toolbox）
+├─ shared/                        # 共享库
+│  ├─ crypto.mjs                  # canonicalJson / 哈希（文本类 CRLF 归一化）/ 原子读写
+│  └─ tray.mjs                    # 系统托盘
+├─ assets/                        # 界面截图与交流群二维码
+├─ start-console.cmd              # Windows 一键源码直跑
+├─ package.json                   # 客户端包定义（无运行时依赖）
+└─ app-icon.png                   # 应用图标
+```
 
 ---
 

@@ -1,14 +1,19 @@
 {
   "name": "workbuddy-prompt-suite",
   "version": "0.3.0",
-  "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "WorkBuddy Prompt Suite：WorkBuddy 本地提示词配置与工作台工具（四层提示词编排、分析强度档位、回复质量判定、时间回拨守卫、自检、作业工具箱）",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/superarmor998/WorkBuddy-Prompt-Suite.git"
+  },
   "engines": {
     "node": ">=22.5.0"
   },
   "scripts": {
     "client": "node client/main.mjs",
-    "status": "node client/main.mjs --status"
+    "status": "node client/main.mjs --status",
+    "doctor": "node client/main.mjs --doctor"
   }
 }

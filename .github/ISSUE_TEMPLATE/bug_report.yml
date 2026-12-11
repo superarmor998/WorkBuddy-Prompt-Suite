@@ -1,0 +1,68 @@
+name: Bug 反馈
+description: 程序跑不起来、报错、某项功能行为与文档不符
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。先跑一次 `node client/main.mjs --doctor`（或 exe 的 `--doctor`），
+        把输出贴上来能省掉一半来回。
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: exe 文件名里的版本号，或源码的 commit
+      placeholder: v0.3.0
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 运行形态
+      options:
+        - 单文件 exe
+        - 源码直跑（node client/main.mjs）
+        - start-console.cmd
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: 系统版本
+      placeholder: Windows 11 23H2 x64
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 发生了什么
+      description: 期望行为 vs 实际行为
+      placeholder: |
+        期望：点「写入」后四层文件被更新
+        实际：弹出只读降级提示，原因是 ……
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关输出
+      description: `--status` / `--doctor` / `--diagnose` 的输出，或 `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite\启动日志.txt` 的相关片段
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 确认
+      options:
+        - label: 我已搜索过现有 issue，确认不是重复问题
+          required: true
