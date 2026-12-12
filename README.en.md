@@ -28,14 +28,14 @@ in the client.** Zero third-party runtime dependencies, single-file exe, double-
 
 | Item | Value |
 |---|---|
-| File | [`WorkBuddyPromptSuite-v0.4.0.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.0/WorkBuddyPromptSuite-v0.4.0.exe) |
-| Size | 92,379,295 bytes (88.1 MB) |
-| SHA-256 | `1df32a14889a1f2e06b0dce7b559c7dd458571a6b959a007448c230171af39c9` |
+| File | [`WorkBuddyPromptSuite-v0.4.2.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.2/WorkBuddyPromptSuite-v0.4.2.exe) |
+| Size | 92,400,799 bytes (88.1 MB) |
+| SHA-256 | `95d43ac14f4d2721eb0eb31237ff3dd17cb1e0d141ab38ac052fbf71cfd08699` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases).
-Verify with `certutil -hashfile WorkBuddyPromptSuite-v0.4.0.exe SHA256`.
+Verify with `certutil -hashfile WorkBuddyPromptSuite-v0.4.2.exe SHA256`.
 
 ## 📑 Contents
 
