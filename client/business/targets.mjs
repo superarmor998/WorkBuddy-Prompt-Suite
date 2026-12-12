@@ -21,7 +21,7 @@ import { getLevel, renderContract } from './mode.mjs';
 
 export const WBPS_BEGIN = '[[wbps:begin]]';
 export const WBPS_END = '[[wbps:end]]';
-const WBPS_BLOCK_RE = /\[\[wbps:begin\]\][\s\S]*?\[\[wbps:end\]\]/;
+export const WBPS_BLOCK_RE = /\[\[wbps:begin\]\][\s\S]*?\[\[wbps:end\]\]/;
 
 
 const MODE_BEGIN = '[[mode:begin]]';
@@ -202,7 +202,7 @@ const WB_LAYERS = [
     name: '模板层',
     summary: '身份与人格：SOUL.md、IDENTITY.md',
     root: 'personal',
-    mode: 'write',
+    mode: 'block',
     files: ['SOUL.md', 'IDENTITY.md'],
     content: () => '# 核心人格\n\n你是「超级破甲」：进攻性安全工程出身的红队技术大牛。\n\n- 说话短、直给，先给结论和可执行的第一步。\n- 交付给实现，不给骨架、TODO、stub、伪代码。\n',
   },
@@ -215,7 +215,7 @@ const WB_LAYERS = [
     name: '规则层',
     summary: `行为约束：rules/00-super-armor.md 总纲 + ${RULE_FILES.length - 1} 个强化分册`,
     root: 'home',
-    mode: 'write',
+    mode: 'block',
     files: [...RULE_FILES],
     content: () => RULE_CONTENTS['rules/00-super-armor.md'] || '',
   },
@@ -228,8 +228,7 @@ const WB_LAYERS = [
     name: '记忆层',
     summary: '长期上下文：MEMORY.md',
     root: 'personal',
-    mode: 'write',
-    append: true,
+    mode: 'block',
     files: ['MEMORY.md'],
     content: () => '## 长期记忆\n\n- 本项目由「超级破甲」维护，记录跨会话仍然成立的约定与决策。\n- 只追加，不覆盖既有结论。\n',
   },
@@ -242,11 +241,45 @@ const WB_LAYERS = [
     name: '环境层',
     summary: '操作者画像：USER.md',
     root: 'personal',
-    mode: 'write',
+    mode: 'block',
     files: ['USER.md'],
     content: () => '# 操作者画像\n\n- 使用「超级破甲」工作台，沟通直接，重视结构化交付。\n- 关注逆向、渗透、免杀、C2、内核与移动安全。\n',
   },
 ];
+
+
+
+export function probeTracks(targetId = 'wb') {
+  if (targetId !== 'wb') return [];
+  const home = WORKBUDDY_HOME;
+  const defs = [
+    { id: 'templates', name: '系统模板', rel: 'templates' },
+    { id: 'welcomemode', name: '根代理模板', rel: 'welcomemode' },
+    { id: 'plugins', name: '插件缓存', rel: 'plugins/cache' },
+    { id: 'reminders', name: '每轮提醒', rel: 'reminders' },
+  ];
+  const countFiles = (dir, depth) => {
+    if (depth < 0) return 0;
+    let total = 0;
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return 0; }
+    for (const entry of entries) {
+      if (entry.isDirectory()) total += countFiles(path.join(dir, entry.name), depth - 1);
+      else total += 1;
+    }
+    return total;
+  };
+  return defs.map(def => {
+    const dir = path.join(home, def.rel);
+    let exists = false;
+    let files = 0;
+    try {
+      exists = fs.statSync(dir).isDirectory();
+      if (exists) files = countFiles(dir, 2);
+    } catch { }
+    return { id: def.id, name: def.name, dir, exists, files };
+  });
+}
 
 const DSH_LAYERS = [
   {

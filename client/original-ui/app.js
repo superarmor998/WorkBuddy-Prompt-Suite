@@ -164,6 +164,13 @@
       : `${targetName || 'WorkBuddy'}：把四层配置写进客户端数据目录。写入前自动备份，可随时还原。`);
     setText('quick-desc', `把 ${layers.length} 层配置写进 ${targetName || '目标'} 的数据目录，写入后不自动重启，可手动修改文件后再重启生效。`);
 
+    
+    const tracks = state.status.tracks || [];
+    const found = tracks.filter(item => item.exists);
+    setText('tracks', found.length
+      ? found.map(item => `${item.name} ${item.files} 文件`).join(' · ')
+      : '未发现附加加载点');
+
     const verdict = $('verdict');
     const pill = $('verdict-pill');
     if (counts.injected === counts.total) {
@@ -680,7 +687,15 @@
       const result = await post('/injection/inject', { layer: 'all', target: id });
       state.target = id;
       localStorage.setItem('inject-target', id);
-      toast(`${item.name}：已写入 ${result.changed.length} 个文件${result.healed?.length ? `，自愈 ${result.healed.length} 项` : ''}`);
+      
+      const bad = result.verified && !result.verified.ok
+        ? result.verified.results.filter(row => !row.ok)
+        : [];
+      if (bad.length) {
+        toast(`${item.name}：${result.changed.length} 个文件已写入，但 ${bad.length} 项驻留校验未通过（${bad[0].reason}）`, true);
+      } else {
+        toast(`${item.name}：已写入 ${result.changed.length} 个文件，驻留校验通过${result.healed?.length ? `，自愈 ${result.healed.length} 项` : ''}`);
+      }
       await loadStatus();
       await loadInjectTargets();
       await loadEvents();
@@ -709,9 +724,12 @@
     for (const item of targets) {
       try {
         const result = await post('/injection/inject', { layer: 'all', target: item.id });
-        results.push({ name: item.name, ok: true, count: result.changed.length });
+        const bad = result.verified && !result.verified.ok
+          ? result.verified.results.filter(row => !row.ok).length
+          : 0;
+        results.push({ name: item.name, ok: bad === 0, count: result.changed.length, bad });
       } catch (error) {
-        results.push({ name: item.name, ok: false, message: error.message });
+        results.push({ name: item.name, ok: false, count: 0, bad: 0, message: error.message });
       }
     }
     setBusy($('mount-all'), false);
@@ -719,7 +737,7 @@
     const failed = results.filter(item => !item.ok);
     const summary = [
       ...done.map(item => `${item.name} ${item.count} 个文件`),
-      ...failed.map(item => `${item.name} 失败`),
+      ...failed.map(item => `${item.name} ${item.message ? '失败' : `${item.bad} 项校验未过`}`),
     ].join('；');
     toast(summary || '没有可写入的内容', failed.length > 0);
     await loadStatus();

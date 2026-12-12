@@ -54,8 +54,34 @@ function openBrowser(url) {
   }
 }
 
+
+
+function acquireSingleInstance() {
+  const lockFile = path.join(stateDir(), 'instance.lock');
+  try {
+    const prev = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
+    if (prev && Number.isInteger(prev.pid) && prev.pid !== process.pid) {
+      try {
+        process.kill(prev.pid, 0);
+        return { ok: false, pid: prev.pid };
+      } catch {  }
+    }
+  } catch {  }
+  try {
+    fs.writeFileSync(lockFile, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), 'utf8');
+  } catch {  }
+  return { ok: true };
+}
+
 export async function bootstrap(opts = {}) {
   ensureStateDir();
+  const instance = acquireSingleInstance();
+  if (!instance.ok) {
+    return die(
+      '已在运行',
+      `另一个实例正在使用本状态目录（PID ${instance.pid}）。从托盘图标打开已有窗口，或结束该进程后再启动。`,
+    );
+  }
   logLine(`启动 product=${PRODUCT} home=${stateDir()}`);
 
   

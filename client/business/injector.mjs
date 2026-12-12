@@ -12,8 +12,8 @@ import crypto from 'node:crypto';
 import { STATE_DIR, WORKBUDDY_HOME } from './config.mjs';
 import { RULE_FILES, RULE_CONTENTS } from './rules-content.mjs';
 import {
-  TARGETS, TARGET_IDS, applyManagedBlock, applyModeBlock, layerById, stripManagedBlock,
-  targetById, targetLayers,
+  TARGETS, TARGET_IDS, WBPS_BLOCK_RE, applyManagedBlock, applyModeBlock, layerById,
+  probeTracks, stripManagedBlock, targetById, targetLayers,
 } from './targets.mjs';
 
 const BACKUP_DIR = path.join(STATE_DIR, 'backups');
@@ -118,6 +118,8 @@ export function getInjectionStatus(targetId = 'wb') {
     personalDir: target.id === 'wb' ? target.rootPrefix('personal') : null,
     pids: target.processes(),
     probe,
+    
+    tracks: probeTracks(target.id),
     layers,
     counts: {
       total: layers.length,
@@ -247,6 +249,27 @@ function healBaseline(target, relFull, file, entry, canary) {
   return { healed: true, archived, baseline: entry.baseline };
 }
 
+
+
+function verifyInjected(changed, target) {
+  const results = [];
+  for (const item of changed) {
+    let ok = false;
+    let reason = '';
+    try {
+      const text = fs.readFileSync(item.file, 'utf8');
+      if (item.mode === 'block' && !WBPS_BLOCK_RE.test(text)) reason = '受管块缺失';
+      else if (!text.trim()) reason = '文件为空';
+      else if (!target.canary.test(text)) reason = '未命中本工具特征';
+      else ok = true;
+    } catch {
+      reason = '文件不可读';
+    }
+    results.push({ rel: item.rel, ok, reason });
+  }
+  return { ok: results.every(item => item.ok), results };
+}
+
 function composeContent(target, rel, text) {
   return target.wrap(rel, text);
 }
@@ -275,13 +298,24 @@ export function injectLayer(layer = 'all', content, opts = {}) {
       const relFull = fullRel(target, meta.root, rel);
       const file = resolveFile(target, meta.root, rel);
       const perFile = custom ? text : (ruleContent(rel) || text);
+      const entry = passport.entries[relFull];
 
       let next;
       let tail = null;
+      let legacy = false;
       if (meta.mode === 'block') {
         let current = '';
-        try { current = fs.readFileSync(file, 'utf8'); } catch {}
-        const applied = applyManagedBlock(current, custom || perFile);
+        try { current = fs.readFileSync(file, 'utf8'); } catch { }
+        
+        
+        
+        if (!WBPS_BLOCK_RE.test(current) && entry && entry.mode !== 'block') {
+          current = '';
+          legacy = true;
+        }
+        
+        const body = custom || target.wrap(rel, perFile);
+        const applied = applyManagedBlock(current, body);
         next = applied.text;
         tail = applied.tail;
       } else {
@@ -302,7 +336,6 @@ export function injectLayer(layer = 'all', content, opts = {}) {
         continue;
       }
 
-      const entry = passport.entries[relFull];
       const heal = healBaseline(target, relFull, file, entry, canary);
       if (heal) healed.push({ rel: relFull, archived: heal.archived });
 
@@ -318,6 +351,8 @@ export function injectLayer(layer = 'all', content, opts = {}) {
         
         
         tail: !heal && entry && typeof entry.tail === 'string' ? entry.tail : tail,
+        
+        legacy: legacy || Boolean(entry && entry.legacy),
         at: new Date().toISOString(),
       };
       changed.push({ layer: id, file, rel: relFull, mode: meta.mode });
@@ -338,6 +373,7 @@ export function injectLayer(layer = 'all', content, opts = {}) {
     backups,
     healed,
     skipped,
+    verified: dryRun ? null : verifyInjected(changed, target),
   };
 }
 
@@ -371,6 +407,17 @@ export function restoreLayer(layer = 'all', opts = {}) {
       }
 
       if (entry.mode === 'block') {
+        
+        
+        if (entry.legacy && entry.baseline && fs.existsSync(entry.baseline)) {
+          backupFile(target, relFull, file, entry);
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.copyFileSync(entry.baseline, file);
+          fs.rmSync(entry.baseline, { force: true });
+          delete passport.entries[relFull];
+          restored.push(relFull);
+          continue;
+        }
         
         let current = '';
         try { current = fs.readFileSync(file, 'utf8'); } catch {}
