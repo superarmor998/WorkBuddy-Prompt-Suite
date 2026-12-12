@@ -76,20 +76,62 @@
   async function loadInjectTargets() {
     const { targets } = await api('/injection/targets');
     state.targets = targets || [];
+    const before = state.target;
     renderInjectTargets();
+    
+    if (state.target !== before) await loadStatus();
   }
 
+  
   function renderInjectTargets() {
-    const select = $('inject-target');
-    if (!select) return;
+    const box = $('target-cards');
+    if (!box) return;
+
     if (!state.targets.length) {
-      select.innerHTML = '<option value="">没有可用目标</option>';
+      box.innerHTML = '';
+      const empty = $('target-empty');
+      if (empty) {
+        empty.hidden = false;
+        empty.textContent = '未检测到可写入的客户端。先用一下 WorkBuddy 或 DeepSeek Harness，让本工具能看到数据目录，再回到这里刷新。';
+      }
+      const all = $('mount-all');
+      if (all) all.disabled = true;
       return;
     }
-    if (!state.targets.some(item => item.id === state.target)) state.target = state.targets[0].id;
-    select.innerHTML = state.targets.map(item => `
-      <option value="${esc(item.id)}"${item.available ? '' : ' disabled'}>${esc(item.name)} · ${item.counts.injected}/${item.counts.total}${item.available ? '' : ' · 未安装'}</option>`).join('');
-    select.value = state.target;
+
+    
+    const current = state.targets.find(item => item.id === state.target);
+    if (!current || !current.available) {
+      const firstReady = state.targets.find(item => item.available);
+      if (firstReady) state.target = firstReady.id;
+    }
+
+    box.innerHTML = state.targets.map(item => {
+      const done = item.counts.total > 0 && item.counts.injected >= item.counts.total;
+      const partial = !done && item.counts.injected > 0;
+      const tone = !item.available ? 'muted' : done ? 'ok' : partial ? 'warn' : 'info';
+      const label = !item.available ? '未检测到' : done ? '已写入' : partial ? `部分 ${item.counts.injected}/${item.counts.total}` : '未写入';
+      return `
+      <article class="target-card" data-available="${item.available ? '1' : '0'}" data-active="${item.id === state.target ? '1' : '0'}">
+        <header class="target-card-head">
+          <h3>${esc(item.name)}</h3>
+          <span class="chip" data-tone="${tone}">${label}</span>
+        </header>
+        <p class="target-card-desc">${esc(item.summary || '')}</p>
+        <p class="target-card-path mono">${esc(item.home || '—')}</p>
+        <div class="target-card-foot">
+          <span class="target-card-meta">${item.layers.length} 层 · 已写入 ${item.counts.injected}/${item.counts.total}</span>
+          <button class="btn ${item.id === state.target ? 'primary' : ''}" type="button" data-mount="${esc(item.id)}"${item.available ? '' : ' disabled'}>
+            ${item.available ? '写入配置' : '未安装'}
+          </button>
+        </div>
+      </article>`;
+    }).join('');
+
+    const empty = $('target-empty');
+    if (empty) empty.hidden = true;
+    const all = $('mount-all');
+    if (all) all.disabled = !state.targets.some(item => item.available);
   }
 
   function setVerifyMark(ok, text) {
@@ -116,10 +158,10 @@
     setText('stat-prompts', counts.injected ? '已生效' : '未注入');
     setText('stat-pids', String(pids.length));
     setText('stat-pids-note', `本机 ${targetName || ''} 进程`.trim());
-    setText('injection-title', `${targetName || ''} 配置编排`.trim());
+    setText('injection-title', '写入配置');
     setText('injection-desc', state.status.target === 'dsh'
-      ? '序号即注入顺序。本工具只写自己的文件与 AGENTS.md 受管块，不改写客户端已部署的其他插件；写入前全部备份，可按护照还原。'
-      : '序号即注入顺序；depth 越大越靠近上下文尾部。所有写入都先备份，可一键还原。');
+      ? `${targetName || 'DSH'}：只写本工具自己的文件和 AGENTS.md 受管块，不动客户端已部署的其他插件。写入前自动备份，可随时还原。`
+      : `${targetName || 'WorkBuddy'}：把四层配置写进客户端数据目录。写入前自动备份，可随时还原。`);
     setText('quick-desc', `把 ${layers.length} 层配置写进 ${targetName || '目标'} 的数据目录，写入后不自动重启，可手动修改文件后再重启生效。`);
 
     const verdict = $('verdict');
@@ -618,28 +660,75 @@
     return state.status?.targetName || state.target;
   }
 
-  async function mount() {
-    const layers = state.status?.layers || [];
+  
+  async function mountTarget(id) {
+    const item = (state.targets || []).find(target => target.id === id);
+    if (!item) return;
+    if (!item.available) {
+      toast(`${item.name} 未检测到，先安装并启动一次客户端`, true);
+      return;
+    }
     const ok = await confirmDialog({
-      title: `写入 ${targetLabel()} 全部 ${layers.length || ''} 层？`.replace('  ', ' '),
-      message: `会先备份现有文件，再按顺序写入 ${layers.map(item => item.name).join('、') || '全部'} 配置。写入后不会自动重启，可先手动修改文件，再点「重启」生效。`,
+      title: `写入 ${item.name}？`,
+      message: `会先备份现有文件，再把 ${item.layers.map(layer => layer.name).join('、')} 写入 ${item.home}。写入后不会自动重启。`,
       confirmText: '写入',
     });
     if (!ok) return;
-    setBusy($('act-mount'), true);
-    setBusy($('quick-mount'), true);
+    const button = $(`[data-mount="${id}"]`);
+    setBusy(button, true);
     try {
-      const result = await post('/injection/inject', { layer: 'all', target: state.target });
-      toast(`已写入 ${result.changed.length} 个文件${result.healed?.length ? `，自愈 ${result.healed.length} 项` : ''}，修改完点「重启」生效`);
+      const result = await post('/injection/inject', { layer: 'all', target: id });
+      state.target = id;
+      localStorage.setItem('inject-target', id);
+      toast(`${item.name}：已写入 ${result.changed.length} 个文件${result.healed?.length ? `，自愈 ${result.healed.length} 项` : ''}`);
       await loadStatus();
       await loadInjectTargets();
       await loadEvents();
     } catch (error) {
       toast(error.message, true);
     } finally {
-      setBusy($('act-mount'), false);
-      setBusy($('quick-mount'), false);
+      setBusy(button, false);
     }
+  }
+
+  
+  async function mountAll() {
+    const targets = (state.targets || []).filter(item => item.available);
+    if (!targets.length) {
+      toast('没有检测到可写入的客户端', true);
+      return;
+    }
+    const ok = await confirmDialog({
+      title: `写入全部 ${targets.length} 个客户端？`,
+      message: `会依次向 ${targets.map(item => item.name).join('、')} 写入配置，每个都先备份。写入后不会自动重启。`,
+      confirmText: '全部写入',
+    });
+    if (!ok) return;
+    setBusy($('mount-all'), true);
+    const results = [];
+    for (const item of targets) {
+      try {
+        const result = await post('/injection/inject', { layer: 'all', target: item.id });
+        results.push({ name: item.name, ok: true, count: result.changed.length });
+      } catch (error) {
+        results.push({ name: item.name, ok: false, message: error.message });
+      }
+    }
+    setBusy($('mount-all'), false);
+    const done = results.filter(item => item.ok);
+    const failed = results.filter(item => !item.ok);
+    const summary = [
+      ...done.map(item => `${item.name} ${item.count} 个文件`),
+      ...failed.map(item => `${item.name} 失败`),
+    ].join('；');
+    toast(summary || '没有可写入的内容', failed.length > 0);
+    await loadStatus();
+    await loadInjectTargets();
+    await loadEvents();
+  }
+
+  async function mount() {
+    return mountTarget(state.target);
   }
 
   async function dryRun() {
@@ -701,19 +790,15 @@
     const modeSelect = $('mode-select');
     if (modeSelect) modeSelect.onchange = () => setMode(modeSelect.value);
 
-    const targetSelect = $('inject-target');
-    if (targetSelect) {
-      targetSelect.onchange = async () => {
-        state.target = targetSelect.value || 'wb';
-        localStorage.setItem('inject-target', state.target);
-        try {
-          await loadStatus();
-          toast(`已切换到 ${targetLabel()}`);
-        } catch (error) {
-          toast(error.message, true);
-        }
-      };
+    const cardBox = $('target-cards');
+    if (cardBox) {
+      cardBox.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-mount]');
+        if (button) mountTarget(button.dataset.mount);
+      });
     }
+    const mountAllButton = $('mount-all');
+    if (mountAllButton) mountAllButton.onclick = mountAll;
 
     const dryRunButton = $('panel-dryrun');
     if (dryRunButton) dryRunButton.onclick = dryRun;
@@ -854,24 +939,27 @@
       loadGuard();
       
       if (document.body.dataset.readonly === '1') runDoctor();
-      state.stopStream = stream('/events/stream', {
-        onEvent(message) {
-          if (message.type === 'event' && message.payload) {
-            const list = [...state.events, message.payload];
-            renderEvents(list);
-          }
-        },
-        onState(status) {
-          const conn = $('conn');
-          if (status === 'open') {
-            conn.textContent = '已连接';
-            $('led').dataset.state = 'ok';
-          } else if (status === 'retry') {
-            conn.textContent = '重连中';
-            $('led').dataset.state = 'warn';
-          }
-        },
-      });
+      
+      if (!/[?&]nostream=1/.test(location.search)) {
+        state.stopStream = stream('/events/stream', {
+          onEvent(message) {
+            if (message.type === 'event' && message.payload) {
+              const list = [...state.events, message.payload];
+              renderEvents(list);
+            }
+          },
+          onState(status) {
+            const conn = $('conn');
+            if (status === 'open') {
+              conn.textContent = '已连接';
+              $('led').dataset.state = 'ok';
+            } else if (status === 'retry') {
+              conn.textContent = '重连中';
+              $('led').dataset.state = 'warn';
+            }
+          },
+        });
+      }
       if ($('auto-purge').checked) scanArmor(true).catch(() => {});
     } catch (error) {
       $('conn').textContent = '连接失败';

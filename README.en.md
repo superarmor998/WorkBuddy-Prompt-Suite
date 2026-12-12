@@ -28,14 +28,14 @@ in the client.** Zero third-party runtime dependencies, single-file exe, double-
 
 | Item | Value |
 |---|---|
-| File | [`WorkBuddyPromptSuite-v0.4.2.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.2/WorkBuddyPromptSuite-v0.4.2.exe) |
-| Size | 92,400,799 bytes (88.1 MB) |
-| SHA-256 | `95d43ac14f4d2721eb0eb31237ff3dd17cb1e0d141ab38ac052fbf71cfd08699` |
+| File | [`WorkBuddyPromptSuite-v0.4.3.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.3/WorkBuddyPromptSuite-v0.4.3.exe) |
+| Size | 92,452,511 bytes (88.2 MB) |
+| SHA-256 | `a12170a83c9ba269016f5155f5c240a99d9054e0e7edff72eed7af4bd5164310` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases).
-Verify with `certutil -hashfile WorkBuddyPromptSuite-v0.4.2.exe SHA256`.
+Verify with `certutil -hashfile WorkBuddyPromptSuite-v0.4.3.exe SHA256`.
 
 ## 📑 Contents
 
@@ -106,18 +106,21 @@ scroll the text to the bottom. Until you confirm, every business action is unava
 The dashboard shows injected layers `4/4`, prompt status "active", the number of local WorkBuddy
 processes, and five checkpoints for template / rules / memory / environment / self-check layers.
 
-The top nav switches between **Overview / Orchestration / Protection / Toolbox**; the right side
+The top nav switches between **Overview / Write config / Protection / Toolbox**; the right side
 shows connection state, clock and version.
 
-"Four-layer orchestration" lists the layers in injection order (the index is the order; a larger
-`depth` sits closer to the end of the context):
+"Write config" renders both clients as cards: one click on a card writes to that client, and
+"Write all" at the top writes to every installed client. Cards show install state, injected layer
+count and data directory; advanced parameters live in a collapsible section.
 
-| # | Layer | Role | depth | Target file |
-|---|---|---|---|---|
-| 10 | Template | system | 0 | `SOUL.md` · `IDENTITY.md` |
-| 20 | Rules | system | 1 | `rules/00-super-armor.md` |
-| 30 | Memory | system | 2 | `MEMORY.md` |
-| 40 | Environment | user | 3 | `USER.md` |
+Under the hood the layers are still written in injection order (the index is the order):
+
+| # | Layer | Role | Target file |
+|---|---|---|---|
+| 10 | Template | system | `SOUL.md` · `IDENTITY.md` |
+| 20 | Rules | system | `rules/00-super-armor.md` |
+| 30 | Memory | system | `MEMORY.md` |
+| 40 | Environment | user | `USER.md` |
 
 "Analysis intensity" selects the contract injected into the rules layer; switching it requires a
 re-write of the rules layer to take effect:
@@ -185,7 +188,8 @@ Use it **only against targets you own or are authorized to operate on**.
 
 | Module | Notes |
 |---|---|
-| 🧩 **Orchestration** | Writes the identity / rules / memory / operator-profile layers into the WorkBuddy data directory in a fixed order, with plan preview, backup and restore |
+| 🧩 **Write config** | Target cards + write all: one click to write, automatic backup, plan preview and restore |
+| 🎯 **Dual targets** | Same persona content for WorkBuddy or DeepSeek Harness; cards show install and injection state directly |
 | 🎯 **Dual targets** | The same persona can target WorkBuddy or DeepSeek Harness; switch in the console, layer layout and backup suffix follow the target |
 | 🎚️ **Intensity tiers** | `lite / full / deep` analysis contracts injected into the rules layer |
 | 🖥️ **Local console** | Tray + browser UI bound to `127.0.0.1:7813`, token auth and origin checks |
@@ -203,9 +207,10 @@ Use it **only against targets you own or are authorized to operate on**.
 
 ## 🎯 Dual targets: WorkBuddy / DeepSeek Harness
 
-The orchestration panel has a target selector at the top. Everything follows the selection —
-layer list, plan preview, dry run, write, restore and passport — and the choice is remembered in
-`localStorage`.
+"Write config" shows one card per client: name, install state, injected layer count and data
+directory at a glance. Click "Write config" on a card to write only that client, or "Write all"
+at the top to write every installed client in sequence. The active card is highlighted and the
+choice is remembered in `localStorage`.
 
 | | WorkBuddy | DeepSeek Harness |
 |---|---|---|

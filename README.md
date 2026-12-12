@@ -25,14 +25,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`WorkBuddyPromptSuite-v0.4.2.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.2/WorkBuddyPromptSuite-v0.4.2.exe) |
-| 体积 | 92,400,799 字节（88.1 MB） |
-| SHA-256 | `95d43ac14f4d2721eb0eb31237ff3dd17cb1e0d141ab38ac052fbf71cfd08699` |
+| 文件 | [`WorkBuddyPromptSuite-v0.4.3.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.3/WorkBuddyPromptSuite-v0.4.3.exe) |
+| 体积 | 92,452,511 字节（88.2 MB） |
+| SHA-256 | `a12170a83c9ba269016f5155f5c240a99d9054e0e7edff72eed7af4bd5164310` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases)。
-校验：`certutil -hashfile WorkBuddyPromptSuite-v0.4.2.exe SHA256`。
+校验：`certutil -hashfile WorkBuddyPromptSuite-v0.4.3.exe SHA256`。
 
 ## 📑 目录
 
@@ -102,18 +102,20 @@ node client/main.mjs --rebind     # 换硬件 / 克隆虚机后重绑本机一�
 进入工作台后先看总览：注入层 `4/4`、提示词状态「已生效」、运行实例数（本机 WorkBuddy 进程），
 下方五个检查点对应模板层 / 规则层 / 记忆层 / 环境层 / 自检。
 
-顶部导航可切换 **运行总览 / 配置编排 / 防护 / 工具箱**，右侧显示连接状态、时钟与版本号。
+顶部导航可切换 **运行总览 / 写入配置 / 防护 / 工具箱**，右侧显示连接状态、时钟与版本号。
 
-「四层配置编排」按注入顺序列出四层（序号即顺序，`depth` 越大越靠近上下文尾部）：
+「写入配置」面板把两个客户端做成卡片：点卡片上的「写入配置」一步写入，顶部「一键写入全部」对所有已安装客户端各写一遍。卡片直接显示安装状态、已写入层数与数据目录，专业参数收在「高级选项」折叠区。
 
-| 序号 | 层 | 角色 | depth | 目标文件 |
-|---|---|---|---|---|
-| 10 | 模板层 | system | 0 | `SOUL.md` · `IDENTITY.md` |
-| 20 | 规则层 | system | 1 | `rules/00-super-armor.md` |
-| 30 | 记忆层 | system | 2 | `MEMORY.md` |
-| 40 | 环境层 | user | 3 | `USER.md` |
+底层仍按注入顺序写四层（序号即顺序）：
 
-右侧显示目标数据目录、探针、可扫描目录、工作区与本版构建；「还原最近备份」可一键回退。
+| 序号 | 层 | 角色 | 目标文件 |
+|---|---|---|---|
+| 10 | 模板层 | system | `SOUL.md` · `IDENTITY.md` |
+| 20 | 规则层 | system | `rules/00-super-armor.md` |
+| 30 | 记忆层 | system | `MEMORY.md` |
+| 40 | 环境层 | user | `USER.md` |
+
+「高级选项」里显示目标数据目录、探针、可扫描目录、工作区与本版构建；「还原」可一键回退。
 
 「分析强度档位」下拉决定注入到规则层的强度契约，切换后重新写入规则层生效：
 
@@ -175,8 +177,8 @@ node client/main.mjs --rebind     # 换硬件 / 克隆虚机后重绑本机一�
 
 | 模块 | 说明 |
 |---|---|
-| 🧩 **配置编排** | 把「身份 / 规则 / 记忆 / 操作者画像」四层提示词按固定顺序写入 WorkBuddy 数据目录，支持计划预览、备份、还原 |
-| 🎯 **双目标** | 同一套人格口径可投给 WorkBuddy 或 DeepSeek Harness，控制台顶部切换，层结构与备份后缀按目标区分 |
+| 🧩 **写入配置** | 目标卡片 + 一键写入全部：点一下就写入，自动备份，支持计划预览、还原 |
+| 🎯 **双目标** | 同一套人格口径可投给 WorkBuddy 或 DeepSeek Harness，卡片上直接显示安装与写入状态 |
 | 🎚️ **强度档位** | `lite / full / deep` 三档分析强度契约，切换后写入规则层生效 |
 | 🖥️ **本地控制台** | 托盘 + 浏览器 UI，仅监听 `127.0.0.1:7813`，带 token 鉴权与同源校验 |
 | 🩺 **环境诊断** | `--doctor` 一次跑完清单、源码绊线、机器指纹、状态平面、时钟、守卫、注入状态与端口占用 |
@@ -193,8 +195,9 @@ node client/main.mjs --rebind     # 换硬件 / 克隆虚机后重绑本机一�
 
 ## 🎯 双目标：WorkBuddy / DeepSeek Harness
 
-控制台「配置编排」面板顶部有「注入目标」下拉框，选择后层列表、计划预览、演练、写入、还原、护照全部按该目标切换；
-选择会记在浏览器 `localStorage`，下次打开沿用。
+「写入配置」面板为每个客户端显示一张卡片：名称、安装状态、已写入层数与数据目录一目了然。
+点卡片上的「写入配置」只写这一个客户端；点顶部「一键写入全部」把所有已安装客户端依次写完。
+当前目标卡片高亮，写入记录会记在浏览器 `localStorage`，下次打开沿用。
 
 | 项 | WorkBuddy | DeepSeek Harness |
 |---|---|---|

@@ -615,6 +615,105 @@ img {
   color: var(--accent);
   border-color: transparent;
 }
+.chip[data-tone=muted] {
+  background: var(--surface-2);
+  color: var(--faint);
+  border-color: var(--line);
+}
+.target-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 12px;
+}
+.target-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  transition: border-color .15s ease, background .15s ease;
+}
+.target-card[data-available="1"]:hover {
+  border-color: var(--accent);
+}
+.target-card[data-active="1"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.target-card[data-available="0"] {
+  opacity: .64;
+}
+.target-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.target-card-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.target-card-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.target-card-path {
+  margin: 0;
+  font-size: 11px;
+  color: var(--faint);
+  word-break: break-all;
+}
+.target-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+.target-card-meta {
+  font-size: 11px;
+  color: var(--muted);
+}
+.target-card-loading {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.target-empty {
+  margin: 4px 0 12px;
+  padding: 12px 14px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.advanced {
+  margin-top: 14px;
+  border-top: 1px dashed var(--line);
+  padding-top: 8px;
+}
+.advanced > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 4px 0;
+}
+.advanced > summary:hover {
+  color: var(--ink);
+}
+.advanced[open] > summary {
+  margin-bottom: 12px;
+}
 .layer-list {
   display: flex;
   flex-direction: column;

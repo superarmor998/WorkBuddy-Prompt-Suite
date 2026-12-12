@@ -26,7 +26,7 @@
 
         <nav class="nav" aria-label="主导航">
           <a class="active" href="#overview"><span data-icon="activity" data-size="15"></span>运行总览</a>
-          <a href="#injection"><span data-icon="layers" data-size="15"></span>配置编排</a>
+          <a href="#injection"><span data-icon="layers" data-size="15"></span>写入配置</a>
           <a href="#armor"><span data-icon="scan" data-size="15"></span>防护</a>
           <a href="#score"><span data-icon="checkCircle" data-size="15"></span>回复判定</a>
           <a href="#doctor"><span data-icon="wrench" data-size="15"></span>诊断</a>
@@ -106,59 +106,69 @@
         <div class="panel-head">
           <span class="index">01</span>
           <div>
-            <h2 class="panel-title" id="injection-title">配置编排</h2>
-            <p class="panel-desc" id="injection-desc">序号即注入顺序；depth 越大越靠近上下文尾部。所有写入都先备份，可一键还原。</p>
+            <h2 class="panel-title" id="injection-title">写入配置</h2>
+            <p class="panel-desc" id="injection-desc">选一个客户端，点「写入配置」即可。自动备份，随时可还原。</p>
           </div>
           <div class="spacer"></div>
-          <div class="field inline">
-            <label for="inject-target">注入目标</label>
-            <select id="inject-target" title="选择把配置写进哪个客户端"></select>
+          <button class="btn primary" id="mount-all" type="button">
+            <span data-icon="arrow" data-size="16"></span>一键写入全部
+          </button>
+        </div>
+
+        <div class="target-cards" id="target-cards">
+          <article class="target-card"><p class="target-card-loading">正在检测已安装的客户端…</p></article>
+        </div>
+        <p class="target-empty" id="target-empty" hidden></p>
+
+        <details class="advanced" id="injection-advanced">
+          <summary><span data-icon="chevron" data-size="14"></span>高级选项（一般不用动）</summary>
+
+          <div class="injection-grid">
+            <ol class="layer-list" id="layers">
+              <li class="empty-state">正在读取注入层…</li>
+            </ol>
+
+            <div class="map-side">
+              <div class="field">
+                <label for="target-select">目标数据目录</label>
+                <select id="target-select" title="WorkBuddy 的数据目录：会话、规则、记忆与隔离区都在这里"></select>
+              </div>
+              <div class="field">
+                <label for="mode-select">分析强度</label>
+                <select id="mode-select" title="决定注入到规则层的分析强度契约"></select>
+                <p class="section-note" id="mode-note">正在读取档次…</p>
+              </div>
+              <div class="meta-grid">
+                <div class="meta-item">
+                  <p class="meta-label">探针</p>
+                  <p class="meta-value mono" id="probe" data-ok="0">—</p>
+                </div>
+                <div class="meta-item">
+                  <p class="meta-label">可扫描目录</p>
+                  <p class="meta-value" id="dir-count">—</p>
+                </div>
+                <div class="meta-item wide">
+                  <p class="meta-label">工作区</p>
+                  <p class="meta-value mono" id="wb-path" style="font-size:11px;word-break:break-all">—</p>
+                </div>
+                <div class="meta-item">
+                  <p class="meta-label">本版构建</p>
+                  <p class="meta-value mono" id="build-id" style="font-size:11px">—</p>
+                </div>
+              </div>
+              <div class="btn-row">
+                <button class="btn tiny" id="panel-dryrun" type="button"><span data-icon="checkCircle" data-size="13"></span>演练</button>
+                <button class="btn tiny" id="panel-restore" type="button"><span data-icon="undo" data-size="13"></span>还原</button>
+              </div>
+              <p class="section-note">记忆层追加写入，不覆盖已有结论；其余层按模板重建，旧版本保留在备份目录。</p>
+            </div>
           </div>
-          <button class="btn" id="panel-dryrun" type="button"><span data-icon="checkCircle" data-size="16"></span>演练</button>
-          <button class="btn" id="panel-restore" type="button"><span data-icon="undo" data-size="16"></span>还原</button>
-        </div>
 
-        <div class="injection-grid">
-          <ol class="layer-list" id="layers">
-            <li class="empty-state">正在读取注入层…</li>
-          </ol>
-
-          <div class="map-side">
-            <div class="field">
-              <label for="target-select">目标数据目录</label>
-              <select id="target-select" title="WorkBuddy 的数据目录：会话、规则、记忆与隔离区都在这里"></select>
-            </div>
-            <div class="field">
-              <label for="mode-select">分析强度档位</label>
-              <select id="mode-select" title="决定注入到 rules/00-super-armor.md 的分析强度契约"></select>
-              <p class="section-note" id="mode-note">正在读取档位…</p>
-            </div>
-            <div class="meta-grid">
-              <div class="meta-item">
-                <p class="meta-label">探针</p>
-                <p class="meta-value mono" id="probe" data-ok="0">—</p>
-              </div>
-              <div class="meta-item">
-                <p class="meta-label">可扫描目录</p>
-                <p class="meta-value" id="dir-count">—</p>
-              </div>
-              <div class="meta-item wide">
-                <p class="meta-label">工作区</p>
-                <p class="meta-value mono" id="wb-path" style="font-size:11px;word-break:break-all">—</p>
-              </div>
-              <div class="meta-item">
-                <p class="meta-label">本版构建</p>
-                <p class="meta-value mono" id="build-id" style="font-size:11px">—</p>
-              </div>
-            </div>
-            <p class="section-note">记忆层采用追加写入，不会覆盖已有结论；其余层按模板重建，旧版本保留在备份目录。</p>
+          <div class="foreign-report" id="foreign-report" hidden>
+            <p class="section-note">客户端已部署的其他插件：本工具只读报告，不接管、不改写。</p>
+            <div class="meta-grid" id="foreign-grid"></div>
           </div>
-        </div>
-
-        <div class="foreign-report" id="foreign-report" hidden>
-          <p class="section-note">客户端已部署的其他插件：本工具只读报告，不接管、不改写。</p>
-          <div class="meta-grid" id="foreign-grid"></div>
-        </div>
+        </details>
       </section>
 
       <div class="grid-2 section">
